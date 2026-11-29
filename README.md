@@ -2,7 +2,7 @@
 
 Relationship-intelligence platform: people, organizations, families, and
 institutions mapped into a searchable visual network. One Next.js app serves
-both the UI and the API — no separate Python backend to operate. (sample test edit)
+both the UI and the API — no separate Python backend to operate.
 
 ```
 networker-mono/
