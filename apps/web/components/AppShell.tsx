@@ -143,7 +143,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
           </button>
           <GlobalSearch />
         </header>
-        <div className="workspace">{children}</div>
+        <div className={path === "/" ? "workspace workspace-flush" : "workspace"}>{children}</div>
       </div>
     </div>
   );

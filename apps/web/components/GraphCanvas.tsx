@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Maximize2, RefreshCw, Square } from "lucide-react";
+import { Maximize2, Pause, Play, RefreshCw } from "lucide-react";
 import Graph from "graphology";
 import forceAtlas2 from "graphology-layout-forceatlas2";
 import Sigma from "sigma";
@@ -20,7 +20,7 @@ const DOUBLE_CLICK_MS = 350;
 export interface GraphControls {
   fit: () => void;
   runLayout: () => void;
-  stopLayout: () => void;
+  pauseLayout: () => void;
   centerOn: (id: string) => void;
 }
 
@@ -49,6 +49,7 @@ export default function GraphCanvas({
   selectedEdgeId = null,
   highlightNodeIds = [],
   highlightEdgeIds = [],
+  showEdgeLabels = false,
   onSelectNode,
   onSelectEdge,
   onExpandNode,
@@ -60,6 +61,7 @@ export default function GraphCanvas({
   selectedEdgeId?: string | null;
   highlightNodeIds?: string[];
   highlightEdgeIds?: string[];
+  showEdgeLabels?: boolean;
   onSelectNode?: (id: string | null) => void;
   onSelectEdge?: (e: GraphEdge | null) => void;
   onExpandNode?: (id: string) => void;
@@ -70,7 +72,9 @@ export default function GraphCanvas({
   const sigmaRef = useRef<Sigma | null>(null);
   const posRef = useRef(new Map<string, { x: number; y: number }>());
   const runningRef = useRef(false);
+  const remainingRef = useRef(0);
   const [layoutRunning, setLayoutRunning] = useState(false);
+  const [layoutPaused, setLayoutPaused] = useState(false);
   const [ready, setReady] = useState(false);
 
   const cbRef = useRef({ onSelectNode, onSelectEdge, onExpandNode });
@@ -148,13 +152,18 @@ export default function GraphCanvas({
     });
   };
 
-  /** Chunked ForceAtlas2: cancellable, no full recompute on Stop. */
+  /**
+   * Chunked ForceAtlas2 with pause/resume: pausing keeps the remaining
+   * iteration budget, so Resume continues instead of restarting.
+   */
   const runLayout = (total = LAYOUT_TOTAL_ITERS) => {
     const graph = graphRef.current;
     const renderer = sigmaRef.current;
     if (!graph || !renderer || graph.order === 0 || runningRef.current) return;
+    if (remainingRef.current <= 0) remainingRef.current = total;
     runningRef.current = true;
     setLayoutRunning(true);
+    setLayoutPaused(false);
     const settings = {
       ...forceAtlas2.inferSettings(graph),
       gravity: 0.1,
@@ -162,16 +171,19 @@ export default function GraphCanvas({
       barnesHutOptimize: graph.order > 100,
       barnesHutTheta: 0.6,
     };
-    let done = 0;
     const chunk = () => {
       if (!runningRef.current) {
+        // Paused: remaining budget kept for Resume.
         setLayoutRunning(false);
+        setLayoutPaused(remainingRef.current > 0);
         return;
       }
-      const n = Math.min(LAYOUT_ITERS_PER_CHUNK, total - done);
+      const n = Math.min(LAYOUT_ITERS_PER_CHUNK, remainingRef.current);
       if (n <= 0) {
         runningRef.current = false;
+        remainingRef.current = 0;
         setLayoutRunning(false);
+        setLayoutPaused(false);
         normalize();
         stylesRef.current();
         renderer.refresh();
@@ -179,16 +191,17 @@ export default function GraphCanvas({
         return;
       }
       forceAtlas2.assign(graph, { iterations: n, settings });
-      done += n;
+      remainingRef.current -= n;
       renderer.refresh();
       requestAnimationFrame(chunk);
     };
     requestAnimationFrame(chunk);
   };
 
-  const stopLayout = () => {
+  const pauseLayout = () => {
     runningRef.current = false;
     setLayoutRunning(false);
+    setLayoutPaused(remainingRef.current > 0);
   };
 
   // Sigma normalizes node positions into a [0,1]² square every frame and the
@@ -232,7 +245,7 @@ export default function GraphCanvas({
       controlsRef.current = {
         fit,
         runLayout: () => runLayout(),
-        stopLayout,
+        pauseLayout,
         centerOn,
       };
     }
@@ -383,6 +396,18 @@ export default function GraphCanvas({
     if (ready) stylesRef.current();
   }, [selectedNodeId, selectedEdgeId, highlightNodeIds, highlightEdgeIds, ready]);
 
+  // Relationship labels on demand, auto-capped so large graphs stay legible.
+  useEffect(() => {
+    const renderer = sigmaRef.current;
+    if (!renderer || !ready) return;
+    try {
+      renderer.setSetting("renderEdgeLabels", showEdgeLabels && edges.length <= 80);
+      renderer.refresh();
+    } catch {
+      /* older renderer without the setting */
+    }
+  }, [showEdgeLabels, edges.length, ready]);
+
   const onKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === "Escape") {
       cbRef.current.onSelectNode?.(null);
@@ -397,8 +422,12 @@ export default function GraphCanvas({
       <div ref={ref} className="graph-canvas" tabIndex={0} onKeyDown={onKeyDown} />
       <div className="graph-actions">
         {layoutRunning ? (
-          <button type="button" className="btn-sm" onClick={stopLayout} title="Stop layout">
-            <Square size={13} /> Stop
+          <button type="button" className="btn-sm" onClick={pauseLayout} title="Pause layout — Resume continues">
+            <Pause size={13} /> Pause
+          </button>
+        ) : layoutPaused ? (
+          <button type="button" className="btn-sm" onClick={() => runLayout()} title="Resume layout">
+            <Play size={13} /> Resume
           </button>
         ) : (
           <button type="button" className="btn-sm" onClick={() => runLayout()} title="Run force-directed layout">

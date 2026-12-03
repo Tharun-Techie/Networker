@@ -151,20 +151,57 @@ input:focus, select:focus, textarea:focus { border-color: var(--brand); }
 @media (max-width: 960px) { .explore-grid { grid-template-columns: 1fr; } }
 .side-stack { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
 
-/* ---- investigation workspace (Explore) ---- */
-.workspace-grid {
+/* ---- investigation workspace (Explore, full-height) ---- */
+.workspace-flush { flex: 1; display: flex; min-height: 0; }
+.workspace-flush > .nw-main { flex: 1; display: flex; min-width: 0; }
+.nw-explore { max-width: none; }
+.explorer {
+  flex: 1; min-height: 0; min-width: 0; width: 100%;
   display: grid;
-  grid-template-columns: 264px minmax(0, 1fr) 320px;
-  gap: 12px;
-  align-items: start;
+  grid-template-columns: 280px minmax(0, 1fr) 336px;
 }
-@media (max-width: 1280px) { .workspace-grid { grid-template-columns: 240px minmax(0, 1fr); } }
-@media (max-width: 1280px) { .workspace-grid > :last-child { grid-column: 1 / -1; } }
-@media (max-width: 860px) { .workspace-grid { grid-template-columns: 1fr; } }
-.workspace-toolbar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.workspace-canvas { min-width: 0; }
-.nw-explore { max-width: 1560px; }
-.graph-canvas { width: 100%; height: max(440px, 62vh); }
+.explorer.hide-left { grid-template-columns: 0 minmax(0, 1fr) 336px; }
+.explorer.hide-right { grid-template-columns: 280px minmax(0, 1fr) 0; }
+.explorer.hide-left.hide-right { grid-template-columns: 0 minmax(0, 1fr) 0; }
+.explorer.hide-left .explorer-left, .explorer.hide-right .explorer-right { display: none; }
+.explorer-panel {
+  min-height: 0; overflow-y: auto;
+  background: var(--surface); padding: 4px 0 16px;
+}
+.explorer-left { border-right: 1px solid var(--line); }
+.explorer-right { border-left: 1px solid var(--line); }
+.rail-section { padding: 12px 14px; border-bottom: 1px solid var(--line); }
+.rail-section h4 { margin-bottom: 8px; }
+.rail-section .card { box-shadow: none; }
+.insp-section { padding: 12px 14px; border-bottom: 1px solid var(--line); }
+.insp-section h4 { margin: 14px 0 6px; }
+.insp-section h4:first-child { margin-top: 0; }
+.explorer-center { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.explorer-toolbar {
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  padding: 8px 12px; background: var(--surface); border-bottom: 1px solid var(--line);
+}
+.explorer-canvas { flex: 1; min-height: 0; padding: 12px; display: flex; }
+.explorer-canvas .graph-wrap { flex: 1; min-height: 0; }
+.explorer-canvas .graph-canvas { height: 100%; }
+.explorer-tree { flex: 1; min-height: 0; overflow-y: auto; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 12px 14px; }
+.explorer-status {
+  display: flex; gap: 16px; flex-wrap: wrap;
+  padding: 6px 12px; background: var(--surface); border-top: 1px solid var(--line);
+  font-size: 12px; color: var(--ink-3);
+}
+.explorer-insight { border-top: 1px solid var(--line); padding: 12px; background: var(--surface); max-height: 40%; overflow-y: auto; }
+@media (max-width: 1100px) {
+  .explorer, .explorer.hide-left, .explorer.hide-right, .explorer.hide-left.hide-right { grid-template-columns: minmax(0, 1fr); }
+  .explorer-left, .explorer-right {
+    position: fixed; top: 0; bottom: 0; z-index: 45; width: 300px;
+    box-shadow: var(--shadow-lg);
+    display: none;
+  }
+  .explorer-left { left: 0; border-right: 1px solid var(--line); }
+  .explorer-right { right: 0; border-left: 1px solid var(--line); }
+  .explorer:not(.hide-left) .explorer-left, .explorer:not(.hide-right) .explorer-right { display: block; }
+}
 
 .list { list-style: none; margin: 8px 0; padding: 0; }
 .list li {
@@ -336,6 +373,8 @@ label.flabel { display: block; font-size: 12px; font-weight: 700; color: var(--i
   position: fixed; inset: 0; z-index: 40; background: rgba(16, 24, 40, 0.45);
 }
 .globalsearch { flex: 1; max-width: 600px; display: flex; align-items: center; gap: 10px; min-width: 0; }
+.workspace-flush { padding: 0; max-width: none; }
+.workspace-flush > .nw-main { max-width: none; margin: 0; padding: 0; }
 .topbar-menu { display: none; }
 .side-mobile-close { display: none; }
 @media (max-width: 960px) {

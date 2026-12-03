@@ -149,6 +149,15 @@ export const api = {
     page_ref?: string | null;
     added_by?: string | null;
   }) => post<{ id: string } & Record<string, unknown>>(`/api/evidence`, body),
+  evidence: (id: string) =>
+    get<{
+      id: string;
+      title: string;
+      source_url: string | null;
+      quote: string | null;
+      page_ref: string | null;
+      created_at: string;
+    }>(`/api/evidence/${encodeURIComponent(id)}`),
   searchEvidence: (q: string, limit = 10) =>
     get<
       Array<{

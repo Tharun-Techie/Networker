@@ -10,7 +10,7 @@ networker-mono/
     app/             pages: Explore, Search/Query, Person, Org, Add, Login
     app/api/         API routes (nodes, edges, graph, search, evidence, auth, jobs)
     lib/             neo4j/pg/s3/auth clients + graph/search services
-    scripts/         db:init (constraints), db:seed (Tata demo graph)
+    scripts/         db:init (constraints)
   packages/shared/   taxonomy, insight summarizer, entity resolution (pure TS)
 ```
 
@@ -36,7 +36,6 @@ npm install
 cp apps/web/.env.example apps/web/.env.local   # adjust creds if needed
 
 npm run db:init    # Neo4j constraints + full-text index
-npm run db:seed    # Tata demo graph (8 nodes, 10 edges)
 
 npm run dev        # http://localhost:3000
 ```
