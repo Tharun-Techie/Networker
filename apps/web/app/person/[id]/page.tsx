@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import { useParams } from "next/navigation";
 import { Sparkles } from "lucide-react";
 import { REL_CATEGORIES } from "@networker/shared";
@@ -69,6 +70,14 @@ export default function PersonPage() {
               <p className="subtle" style={{ margin: 0 }}>
                 {[attrs.designation, attrs.profession, attrs.location].filter(Boolean).join(" · ") ||
                   "Person"}
+              </p>
+              <p className="mt">
+                <Link className="btn btn-sm" href={`/?node=${id}`}>
+                  Investigate in Explorer →
+                </Link>{" "}
+                <Link className="btn btn-sm" href={`/timeline?node=${id}`}>
+                  View timeline →
+                </Link>
               </p>
             </div>
           </div>

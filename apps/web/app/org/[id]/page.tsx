@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import { useParams } from "next/navigation";
 import { Sparkles } from "lucide-react";
 import GraphCanvas from "@/components/GraphCanvas";
@@ -69,6 +70,17 @@ export default function OrgPage() {
               <h2>{me?.name ?? id}</h2>
               <p className="subtle" style={{ margin: 0 }}>
                 {[attrs.industry, attrs.location].filter(Boolean).join(" · ") || "Organization"}
+              </p>
+              <p className="mt">
+                <Link className="btn btn-sm" href={`/org/${id}/hierarchy`}>
+                  Open hierarchy →
+                </Link>{" "}
+                <Link className="btn btn-sm" href={`/?node=${id}`}>
+                  Investigate in Explorer →
+                </Link>{" "}
+                <Link className="btn btn-sm" href={`/timeline?node=${id}`}>
+                  View timeline →
+                </Link>
               </p>
             </div>
           </div>
