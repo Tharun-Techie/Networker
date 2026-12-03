@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useRef } from "react";
-import { Maximize2, RefreshCw } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { Maximize2, RefreshCw, Square } from "lucide-react";
 import Graph from "graphology";
 import forceAtlas2 from "graphology-layout-forceatlas2";
 import Sigma from "sigma";
@@ -11,153 +11,255 @@ import { TYPE_STYLE, styleFor } from "./nodeIcons";
 
 /** Target width (graph units) the layout is normalized into. */
 const LAYOUT_WIDTH = 24;
+/** Frames per layout chunk; Stop cancels between chunks. */
+const LAYOUT_ITERS_PER_CHUNK = 25;
+const LAYOUT_TOTAL_ITERS = 300;
+/** Two clicks within this window count as a double-click expand. */
+const DOUBLE_CLICK_MS = 350;
 
-/**
- * Force-directed layout (ForceAtlas2) + normalization.
- * Replaces fixed rings: connected nodes settle close together, so edges stay
- * short; low gravity keeps isolated nodes near their initial spread instead
- * of piling in the center.
- */
-function runLayout(graph: Graph): void {
-  if (graph.order === 0) return;
-  if (graph.order === 1 || graph.size === 0) {
-    let i = 0;
-    graph.forEachNode((n) => {
-      graph.setNodeAttribute(n, "x", Math.cos((2 * Math.PI * i) / graph.order) * 6);
-      graph.setNodeAttribute(n, "y", Math.sin((2 * Math.PI * i) / graph.order) * 6);
-      i++;
-    });
-  } else {
-    const settings = forceAtlas2.inferSettings(graph);
-    forceAtlas2.assign(graph, {
-      iterations: Math.min(400, 80 + graph.order * 3),
-      settings: {
-        ...settings,
-        gravity: 0.1,
-        adjustSizes: true,
-        barnesHutOptimize: graph.order > 100,
-        barnesHutTheta: 0.6,
-      },
-    });
-  }
-  // Normalize into a predictable box so the camera fit is stable.
-  let xMin = Infinity;
-  let xMax = -Infinity;
-  let yMin = Infinity;
-  let yMax = -Infinity;
-  graph.forEachNode((n, a) => {
-    xMin = Math.min(xMin, a.x);
-    xMax = Math.max(xMax, a.x);
-    yMin = Math.min(yMin, a.y);
-    yMax = Math.max(yMax, a.y);
-  });
-  const w = Math.max(xMax - xMin, 1);
-  const h = Math.max(yMax - yMin, 1);
-  const scale = LAYOUT_WIDTH / Math.max(w, h);
-  const cx = (xMin + xMax) / 2;
-  const cy = (yMin + yMax) / 2;
-  graph.forEachNode((n, a) => {
-    graph.setNodeAttribute(n, "x", (a.x - cx) * scale);
-    graph.setNodeAttribute(n, "y", (a.y - cy) * scale);
-  });
+export interface GraphControls {
+  fit: () => void;
+  runLayout: () => void;
+  stopLayout: () => void;
+  centerOn: (id: string) => void;
+}
+
+function edgeBaseColor(confidence: string): string {
+  return confidence === "verified"
+    ? "#16a34a"
+    : confidence === "inferred"
+      ? "#d97706"
+      : "#9ca3af";
 }
 
 /**
- * Shared Sigma.js canvas.
- * - Type icons sized by priority (Organization > Institution > Family > Person),
- *   high-priority icons stacked on top.
- * - Force-directed layout keeps related nodes close (short edges).
- * - Nodes are draggable; Fit frames every node; Layout re-runs the algorithm.
- * - Directed arrows, colored by confidence.
+ * Shared Sigma.js canvas for the investigation workspace.
+ * - Incremental updates: nodes/edges are added and removed in place, so
+ *   existing positions survive expansion, collapse, and filtering.
+ * - Single click selects (node or edge, never both); background click clears.
+ * - Double-click is detected locally and reported for neighborhood expansion.
+ * - Highlight sets recolor a path; everything else dims but stays visible.
+ * - Force-directed layout runs in cancellable chunks; nothing auto-runs
+ *   after data changes, so exploration never jumps under the cursor.
  */
 export default function GraphCanvas({
   nodes,
   edges,
+  selectedNodeId = null,
+  selectedEdgeId = null,
+  highlightNodeIds = [],
+  highlightEdgeIds = [],
+  onSelectNode,
   onSelectEdge,
+  onExpandNode,
+  controlsRef,
 }: {
   nodes: GraphNode[];
   edges: GraphEdge[];
-  onSelectEdge?: (e: GraphEdge) => void;
+  selectedNodeId?: string | null;
+  selectedEdgeId?: string | null;
+  highlightNodeIds?: string[];
+  highlightEdgeIds?: string[];
+  onSelectNode?: (id: string | null) => void;
+  onSelectEdge?: (e: GraphEdge | null) => void;
+  onExpandNode?: (id: string) => void;
+  controlsRef?: React.MutableRefObject<GraphControls | null>;
 }) {
   const ref = useRef<HTMLDivElement>(null);
-  const edgesRef = useRef(edges);
-  edgesRef.current = edges;
-  const controlsRef = useRef<{ fit: () => void; relayout: () => void } | null>(null);
+  const graphRef = useRef<Graph | null>(null);
+  const sigmaRef = useRef<Sigma | null>(null);
+  const posRef = useRef(new Map<string, { x: number; y: number }>());
+  const runningRef = useRef(false);
+  const [layoutRunning, setLayoutRunning] = useState(false);
+  const [ready, setReady] = useState(false);
 
+  const cbRef = useRef({ onSelectNode, onSelectEdge, onExpandNode });
+  cbRef.current = { onSelectNode, onSelectEdge, onExpandNode };
+  const selRef = useRef({ selectedNodeId, selectedEdgeId, highlightNodeIds, highlightEdgeIds });
+  selRef.current = { selectedNodeId, selectedEdgeId, highlightNodeIds, highlightEdgeIds };
+  const dataRef = useRef({ nodes, edges });
+  dataRef.current = { nodes, edges };
+
+  /** Recompute sizes/colors from selection + highlight state. No rebuild. */
+  const applyStyles = () => {
+    const graph = graphRef.current;
+    if (!graph) return;
+    const { selectedNodeId, selectedEdgeId, highlightNodeIds, highlightEdgeIds } = selRef.current;
+    const { nodes, edges } = dataRef.current;
+    const byId = new Map(nodes.map((n) => [n.id, n]));
+    const edgeById = new Map(edges.map((e) => [e.id, e]));
+    const highlightActive = highlightEdgeIds.length > 0 || highlightNodeIds.length > 0;
+    const hlNodes = new Set(highlightNodeIds);
+    const hlEdges = new Set(highlightEdgeIds);
+
+    graph.forEachNode((id) => {
+      const n = byId.get(id);
+      const base = styleFor(n?.label);
+      const selected = id === selectedNodeId;
+      const lit = !highlightActive || hlNodes.has(id);
+      graph.setNodeAttribute(id, "size", base.size * (selected ? 1.7 : 1));
+      graph.setNodeAttribute(id, "color", lit ? base.color : "#c3cad4");
+    });
+    graph.forEachEdge((id) => {
+      const e = edgeById.get(id);
+      const conf = e?.confidence ?? "unconfirmed";
+      if (selectedEdgeId != null && id === selectedEdgeId) {
+        graph.setEdgeAttribute(id, "color", "#0f172a");
+        graph.setEdgeAttribute(id, "size", 3.5);
+      } else if (highlightActive) {
+        if (hlEdges.has(id)) {
+          graph.setEdgeAttribute(id, "color", "#4f46e5");
+          graph.setEdgeAttribute(id, "size", 3.5);
+        } else {
+          graph.setEdgeAttribute(id, "color", "#dfe3ea");
+          graph.setEdgeAttribute(id, "size", 1.5);
+        }
+      } else {
+        graph.setEdgeAttribute(id, "color", edgeBaseColor(conf));
+        graph.setEdgeAttribute(id, "size", 2);
+      }
+    });
+    sigmaRef.current?.refresh();
+  };
+  const stylesRef = useRef(applyStyles);
+  stylesRef.current = applyStyles;
+
+  const normalize = () => {
+    const graph = graphRef.current;
+    if (!graph || graph.order === 0) return;
+    let xMin = Infinity;
+    let xMax = -Infinity;
+    let yMin = Infinity;
+    let yMax = -Infinity;
+    graph.forEachNode((_, a) => {
+      xMin = Math.min(xMin, a.x);
+      xMax = Math.max(xMax, a.x);
+      yMin = Math.min(yMin, a.y);
+      yMax = Math.max(yMax, a.y);
+    });
+    const w = Math.max(xMax - xMin, 1);
+    const h = Math.max(yMax - yMin, 1);
+    const scale = LAYOUT_WIDTH / Math.max(w, h);
+    const cx = (xMin + xMax) / 2;
+    const cy = (yMin + yMax) / 2;
+    graph.forEachNode((n, a) => {
+      graph.setNodeAttribute(n, "x", (a.x - cx) * scale);
+      graph.setNodeAttribute(n, "y", (a.y - cy) * scale);
+    });
+  };
+
+  /** Chunked ForceAtlas2: cancellable, no full recompute on Stop. */
+  const runLayout = (total = LAYOUT_TOTAL_ITERS) => {
+    const graph = graphRef.current;
+    const renderer = sigmaRef.current;
+    if (!graph || !renderer || graph.order === 0 || runningRef.current) return;
+    runningRef.current = true;
+    setLayoutRunning(true);
+    const settings = {
+      ...forceAtlas2.inferSettings(graph),
+      gravity: 0.1,
+      adjustSizes: true,
+      barnesHutOptimize: graph.order > 100,
+      barnesHutTheta: 0.6,
+    };
+    let done = 0;
+    const chunk = () => {
+      if (!runningRef.current) {
+        setLayoutRunning(false);
+        return;
+      }
+      const n = Math.min(LAYOUT_ITERS_PER_CHUNK, total - done);
+      if (n <= 0) {
+        runningRef.current = false;
+        setLayoutRunning(false);
+        normalize();
+        stylesRef.current();
+        renderer.refresh();
+        fit();
+        return;
+      }
+      forceAtlas2.assign(graph, { iterations: n, settings });
+      done += n;
+      renderer.refresh();
+      requestAnimationFrame(chunk);
+    };
+    requestAnimationFrame(chunk);
+  };
+
+  const stopLayout = () => {
+    runningRef.current = false;
+    setLayoutRunning(false);
+  };
+
+  // Sigma normalizes node positions into a [0,1]² square every frame and the
+  // default camera (center 0.5,0.5, ratio 1) frames it exactly — so "fit" is
+  // just a reset to default. Ratio 1.15 adds breathing room.
+  const fit = () => {
+    const renderer = sigmaRef.current;
+    const graph = graphRef.current;
+    if (!renderer || !graph || graph.order === 0) return;
+    renderer.getCamera().animate({ x: 0.5, y: 0.5, angle: 0, ratio: 1.15 }, { duration: 400 });
+  };
+
+  const centerOn = (id: string) => {
+    const graph = graphRef.current;
+    const renderer = sigmaRef.current;
+    if (!graph || !renderer || !graph.hasNode(id)) return;
+    // Raw graph units -> viewport pixels -> framed units (the camera's space).
+    const vp = renderer.graphToViewport({
+      x: graph.getNodeAttribute(id, "x"),
+      y: graph.getNodeAttribute(id, "y"),
+    });
+    const framed = renderer.viewportToFramedGraph(vp);
+    renderer
+      .getCamera()
+      .animate({ x: framed.x, y: framed.y, angle: 0, ratio: 0.6 }, { duration: 400 });
+  };
+
+  // Mount once: renderer, events, keyboard. Never rebuilt for data changes.
   useEffect(() => {
     if (!ref.current) return;
     const container = ref.current;
     const graph = new Graph();
-    // Insert low-priority types first so high-priority icons render on top.
-    const ordered = [...nodes].sort((a, b) => styleFor(b.label).rank - styleFor(a.label).rank);
-    // Spread initial positions on rings so isolates start separated.
-    const ringCursor = new Map<number, number>();
-    for (const n of ordered) {
-      const style = styleFor(n.label);
-      const seen = ringCursor.get(style.rank) ?? 0;
-      ringCursor.set(style.rank, seen + 1);
-      const peers = ordered.filter((m) => styleFor(m.label).rank === style.rank).length;
-      const angle = (2 * Math.PI * seen) / Math.max(peers, 1) + style.rank * 0.7;
-      if (!graph.hasNode(n.id))
-        graph.addNode(n.id, {
-          label: n.name,
-          x: Math.cos(angle) * style.ring,
-          y: Math.sin(angle) * style.ring,
-          size: style.size,
-          color: style.color,
-          type: "image",
-          image: style.icon,
-        });
-    }
-    edges.forEach((e) => {
-      if (graph.hasNode(e.from_id) && graph.hasNode(e.to_id) && !graph.hasEdge(e.id)) {
-        try {
-          graph.addEdgeWithKey(e.id, e.from_id, e.to_id, {
-            label: e.rel_type,
-            type: "arrow",
-            size: 2,
-            color:
-              e.confidence === "verified"
-                ? "#16a34a"
-                : e.confidence === "inferred"
-                  ? "#d97706"
-                  : "#9ca3af",
-          });
-        } catch {
-          /* duplicate */
-        }
-      }
-    });
-    runLayout(graph);
+    graphRef.current = graph;
 
     const renderer = new Sigma(graph, container, {
       nodeProgramClasses: { image: getNodeImageProgram() },
     });
+    sigmaRef.current = renderer;
 
-    // Sigma normalizes node positions into a [0,1]² square every frame and
-    // the default camera (center 0.5,0.5, ratio 1) frames it exactly — so
-    // "fit" is just a reset to default. (Manual bbox math is wrong here:
-    // camera x/y/ratio live in normalized space, not graph units.)
-    // Ratio 1.15 adds breathing room for large icons and labels.
-    const fit = () => {
-      if (graph.order === 0) return;
-      renderer.getCamera().animate(
-        { x: 0.5, y: 0.5, angle: 0, ratio: 1.15 },
-        { duration: 400 },
-      );
-    };
+    if (controlsRef) {
+      controlsRef.current = {
+        fit,
+        runLayout: () => runLayout(),
+        stopLayout,
+        centerOn,
+      };
+    }
 
-    const relayout = () => {
-      runLayout(graph);
-      renderer.refresh();
-      fit();
-    };
-    controlsRef.current = { fit, relayout };
-    fit();
+    let lastClick: { id: string; at: number } | null = null;
+    const edgeLookup = () =>
+      new Map(dataRef.current.edges.map((e) => [e.id, e] as const));
 
+    renderer.on("clickNode", ({ node }) => {
+      const now = Date.now();
+      cbRef.current.onSelectNode?.(node);
+      cbRef.current.onSelectEdge?.(null);
+      if (lastClick && lastClick.id === node && now - lastClick.at < DOUBLE_CLICK_MS) {
+        lastClick = null;
+        cbRef.current.onExpandNode?.(node);
+      } else {
+        lastClick = { id: node, at: now };
+      }
+    });
     renderer.on("clickEdge", ({ edge }) => {
-      const found = edgesRef.current.find((x) => x.id === edge);
-      if (found && onSelectEdge) onSelectEdge(found);
+      const found = edgeLookup().get(edge) ?? null;
+      cbRef.current.onSelectEdge?.(found);
+      cbRef.current.onSelectNode?.(null);
+    });
+    renderer.on("clickStage", () => {
+      cbRef.current.onSelectNode?.(null);
+      cbRef.current.onSelectEdge?.(null);
     });
 
     // Drag nodes: grab on mousedown, move with the pointer, release on mouseup.
@@ -193,21 +295,118 @@ export default function GraphCanvas({
     renderer.on("enterNode", onEnterNode);
     renderer.on("leaveNode", onLeaveNode);
 
+    setReady(true);
+    // First paint only: initial layout once data arrives (see data effect).
     return () => {
-      controlsRef.current = null;
+      runningRef.current = false;
       renderer.kill();
+      sigmaRef.current = null;
+      graphRef.current = null;
+      if (controlsRef) controlsRef.current = null;
     };
-  }, [nodes, edges, onSelectEdge]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Incremental data sync: add/remove in place, keep positions.
+  const firstPaint = useRef(true);
+  useEffect(() => {
+    const graph = graphRef.current;
+    if (!graph || !ready) return;
+    // Remember current positions before structural changes.
+    graph.forEachNode((id, a) => {
+      posRef.current.set(id, { x: a.x as number, y: a.y as number });
+    });
+
+    const incoming = new Set(nodes.map((n) => n.id));
+    const ordered = [...nodes].sort((a, b) => styleFor(b.label).rank - styleFor(a.label).rank);
+
+    // Remove nodes that left the visible set (incident edges go with them).
+    const doomed: string[] = [];
+    graph.forEachNode((id) => {
+      if (!incoming.has(id)) doomed.push(id);
+    });
+    for (const id of doomed) graph.dropNode(id);
+
+    // Add newcomers at remembered or ring positions.
+    let i = 0;
+    for (const n of ordered) {
+      if (!graph.hasNode(n.id)) {
+        const saved = posRef.current.get(n.id);
+        const angle = (2 * Math.PI * i) / Math.max(ordered.length, 1);
+        graph.addNode(n.id, {
+          label: n.name,
+          x: saved?.x ?? Math.cos(angle) * 8,
+          y: saved?.y ?? Math.sin(angle) * 8,
+          size: styleFor(n.label).size,
+          color: styleFor(n.label).color,
+          type: "image",
+          image: styleFor(n.label).icon,
+        });
+      } else {
+        graph.setNodeAttribute(n.id, "label", n.name);
+      }
+      i++;
+    }
+
+    // Sync edges.
+    const want = new Map(edges.map((e) => [e.id, e]));
+    const stale: string[] = [];
+    graph.forEachEdge((id) => {
+      if (!want.has(id)) stale.push(id);
+    });
+    for (const id of stale) graph.dropEdge(id);
+    for (const e of edges) {
+      if (!graph.hasEdge(e.id) && graph.hasNode(e.from_id) && graph.hasNode(e.to_id)) {
+        try {
+          graph.addEdgeWithKey(e.id, e.from_id, e.to_id, {
+            label: e.rel_type,
+            type: "arrow",
+            size: 2,
+            color: edgeBaseColor(e.confidence),
+          });
+        } catch {
+          /* duplicate */
+        }
+      }
+    }
+
+    stylesRef.current();
+    if (firstPaint.current && graph.order > 0) {
+      firstPaint.current = false;
+      runLayout();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [nodes, edges, ready]);
+
+  // Selection/highlight only restyle — positions and data untouched.
+  useEffect(() => {
+    if (ready) stylesRef.current();
+  }, [selectedNodeId, selectedEdgeId, highlightNodeIds, highlightEdgeIds, ready]);
+
+  const onKeyDown = (e: React.KeyboardEvent) => {
+    if (e.key === "Escape") {
+      cbRef.current.onSelectNode?.(null);
+      cbRef.current.onSelectEdge?.(null);
+    } else if (e.key === "f" || e.key === "F") {
+      fit();
+    }
+  };
 
   return (
     <div className="graph-wrap">
-      <div ref={ref} className="graph-canvas" />
+      <div ref={ref} className="graph-canvas" tabIndex={0} onKeyDown={onKeyDown} />
       <div className="graph-actions">
-        <button type="button" className="btn-sm" onClick={() => controlsRef.current?.fit()}>
+        {layoutRunning ? (
+          <button type="button" className="btn-sm" onClick={stopLayout} title="Stop layout">
+            <Square size={13} /> Stop
+          </button>
+        ) : (
+          <button type="button" className="btn-sm" onClick={() => runLayout()} title="Run force-directed layout">
+            <RefreshCw size={13} /> Layout
+          </button>
+        )}
+        <button type="button" className="btn-sm" onClick={fit} title="Fit graph (F)">
           <Maximize2 size={13} /> Fit
-        </button>
-        <button type="button" className="btn-sm" onClick={() => controlsRef.current?.relayout()}>
-          <RefreshCw size={13} /> Layout
         </button>
       </div>
       <div className="graph-legend">

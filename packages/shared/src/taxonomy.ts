@@ -122,6 +122,7 @@ export interface GraphEdge {
   start_date?: string | null;
   end_date?: string | null;
   note?: string | null;
+  created_by?: string | null;
 }
 
 export interface GraphResult {
