@@ -36,8 +36,8 @@ export default function FilterPanel({
   const selectCategory = (cat: string) =>
     setRel(Array.from(new Set([...rel, ...REL_CATEGORIES[cat]])));
   return (
-    <div className="side-stack">
-      <div className="card">
+    <>
+      <div className="rail-section">
         <h4>Traversal</h4>
         <label className="flabel">Depth (1–4)</label>
         <input
@@ -68,7 +68,7 @@ export default function FilterPanel({
         </div>
       </div>
       {nodeTypes && setNodeTypes && (
-        <div className="card">
+        <div className="rail-section">
           <h4>Node types</h4>
           {NODE_TYPES.map((t) => (
             <label key={t} className="checkline">
@@ -78,7 +78,7 @@ export default function FilterPanel({
           ))}
         </div>
       )}
-      <div className="card">
+      <div className="rail-section">
         <h4>Relationships</h4>
         <div className="row wrap">
           {Object.keys(REL_CATEGORIES).map((c) => (
@@ -99,6 +99,6 @@ export default function FilterPanel({
           ))}
         </div>
       </div>
-    </div>
+    </>
   );
 }

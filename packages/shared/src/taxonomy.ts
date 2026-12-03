@@ -123,6 +123,7 @@ export interface GraphEdge {
   end_date?: string | null;
   note?: string | null;
   created_by?: string | null;
+  last_verified_by?: string | null;
 }
 
 export interface GraphResult {
