@@ -61,6 +61,31 @@ export interface Note {
   updated_at: string;
 }
 
+export interface EntityListItem {
+  id: string;
+  label?: string;
+  name: string;
+  created_at: string | null;
+}
+
+export interface Stats {
+  nodesByLabel: Record<string, number>;
+  nodeTotal: number;
+  edgeTotal: number;
+  byConfidence: Record<string, number>;
+  evidenceCount: number;
+  notesCount: number;
+  neo4j_error: string | null;
+}
+
+export interface ActivityItem {
+  id: string;
+  title: string;
+  node_id: string | null;
+  kind: "evidence" | "note";
+  created_at: string;
+}
+
 export interface SearchHit {
   id: string;
   label: string;
@@ -134,6 +159,13 @@ export const api = {
         created_at: string;
       }>
     >(`/api/evidence/search?q=${encodeURIComponent(q)}&limit=${limit}`),
+  listEntities: (label?: string, limit = 50) => {
+    const params = new URLSearchParams({ limit: String(limit) });
+    if (label) params.set("label", label);
+    return get<EntityListItem[]>(`/api/nodes/list?${params.toString()}`);
+  },
+  stats: () => get<Stats>(`/api/stats`),
+  activity: (limit = 10) => get<ActivityItem[]>(`/api/activity?limit=${limit}`),
   listNotes: (nodeId: string) =>
     get<Note[]>(`/api/nodes/${encodeURIComponent(nodeId)}/notes`),
   createNote: (nodeId: string, body: { body: string; created_by?: string | null }) =>
