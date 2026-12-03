@@ -43,6 +43,19 @@ const INSTITUTION_ICON = badge(
     `<rect x='14' y='46' width='36' height='4' rx='1' fill='${GLYPH}'/>`,
 );
 
+const LOCATION_ICON = badge(
+  "#0369a1",
+  `<path d='M32 8c-9 0-15 6-15 14 0 10 15 30 15 30s15-20 15-30c0-8-6-14-15-14z' fill='${GLYPH}'/>` +
+    `<circle cx='32' cy='22' r='6' fill='#0369a1'/>`,
+);
+
+const CONCEPT_ICON = badge(
+  "#4b5563",
+  `<circle cx='32' cy='20' r='9' fill='none' stroke='${GLYPH}' stroke-width='4'/>` +
+    `<circle cx='20' cy='44' r='6' fill='none' stroke='${GLYPH}' stroke-width='4'/>` +
+    `<circle cx='44' cy='44' r='6' fill='none' stroke='${GLYPH}' stroke-width='4'/>`,
+);
+
 export interface TypeStyle {
   rank: number;
   color: string;
@@ -55,7 +68,9 @@ export const TYPE_STYLE: Record<string, TypeStyle> = {
   Organization: { rank: 0, color: "#7c3aed", size: 18, ring: 3, icon: ORGANIZATION_ICON },
   Institution: { rank: 1, color: "#059669", size: 13, ring: 5.5, icon: INSTITUTION_ICON },
   Family: { rank: 2, color: "#db2777", size: 10, ring: 8, icon: FAMILY_ICON },
-  Person: { rank: 3, color: "#2563eb", size: 7, ring: 10.5, icon: PERSON_ICON },
+  Location: { rank: 3, color: "#0369a1", size: 9, ring: 9, icon: LOCATION_ICON },
+  Concept: { rank: 4, color: "#4b5563", size: 8, ring: 10, icon: CONCEPT_ICON },
+  Person: { rank: 5, color: "#2563eb", size: 7, ring: 10.5, icon: PERSON_ICON },
 };
 
 const DEFAULT_STYLE: TypeStyle = {
