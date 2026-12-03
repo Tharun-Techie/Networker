@@ -2,10 +2,12 @@
 
 import { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
+import { Sparkles } from "lucide-react";
 import GraphCanvas from "@/components/GraphCanvas";
 import HierarchyTree from "@/components/HierarchyTree";
 import InsightPanel from "@/components/InsightPanel";
 import Nav from "@/components/Nav";
+import NotesPanel from "@/components/NotesPanel";
 import { api, type GraphResult, type Insight, type TimelineItem, type TreeNode } from "@/lib/api";
 
 const CONF_CLASS: Record<string, string> = {
@@ -74,6 +76,8 @@ export default function OrgPage() {
           </div>
         </div>
 
+      <NotesPanel nodeId={id} />
+
       <div className="card">
         <h3>Ownership hierarchy</h3>
         {!ownershipTree ? (
@@ -130,7 +134,7 @@ export default function OrgPage() {
               className="btn-primary btn-sm"
               onClick={() => api.insight(graph).then(setInsight).catch(() => {})}
             >
-              ✦ Analyze
+              <Sparkles size={13} /> Analyze
             </button>
           </div>
           {insight && (

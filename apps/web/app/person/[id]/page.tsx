@@ -2,11 +2,13 @@
 
 import { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
+import { Sparkles } from "lucide-react";
 import { REL_CATEGORIES } from "@networker/shared";
 import GraphCanvas from "@/components/GraphCanvas";
 import HierarchyTree from "@/components/HierarchyTree";
 import InsightPanel from "@/components/InsightPanel";
 import Nav from "@/components/Nav";
+import NotesPanel from "@/components/NotesPanel";
 import { api, type GraphResult, type Insight, type TimelineItem, type TreeNode } from "@/lib/api";
 
 const CONF_CLASS: Record<string, string> = {
@@ -73,6 +75,8 @@ export default function PersonPage() {
             </div>
           </div>
         </div>
+
+        <NotesPanel nodeId={id} />
 
         <div className="card">
           <h3>Family tree</h3>
@@ -161,7 +165,7 @@ export default function PersonPage() {
               className="btn-primary btn-sm"
               onClick={() => api.insight(graph).then(setInsight).catch(() => {})}
             >
-              ✦ Summarize this network
+              <Sparkles size={13} /> Summarize this network
             </button>
           </div>
           {insight && (
