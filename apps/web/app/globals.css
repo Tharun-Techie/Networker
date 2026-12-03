@@ -191,6 +191,12 @@ input:focus, select:focus, textarea:focus { border-color: var(--brand); }
   font-size: 12px; color: var(--ink-3);
 }
 .explorer-insight { border-top: 1px solid var(--line); padding: 12px; background: var(--surface); max-height: 40%; overflow-y: auto; }
+/* Hierarchy + timeline views: canvas + inspector only. */
+.explorer.hier { grid-template-columns: minmax(0, 1fr) 336px; }
+/* ---- timeline canvas ---- */
+.tl-wrap { position: relative; flex: 1; min-height: 0; overflow: hidden; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); }
+.tl-wrap:focus { outline: none; }
+.tl-wrap:focus-visible { outline: 2px solid var(--brand); outline-offset: -2px; }
 @media (max-width: 1100px) {
   .explorer, .explorer.hide-left, .explorer.hide-right, .explorer.hide-left.hide-right { grid-template-columns: minmax(0, 1fr); }
   .explorer-left, .explorer-right {
