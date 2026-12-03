@@ -2,7 +2,8 @@
 
 import { useEffect, useMemo, useState } from "react";
 import EvidencePanel from "@/components/EvidencePanel";
-import FilterPanel, { NODE_TYPES } from "@/components/FilterPanel";
+import FilterPanel from "@/components/FilterPanel";
+import { NODE_TYPES } from "@networker/shared";
 import GraphCanvas from "@/components/GraphCanvas";
 import HierarchyTree from "@/components/HierarchyTree";
 import InsightPanel from "@/components/InsightPanel";
