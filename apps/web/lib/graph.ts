@@ -505,6 +505,70 @@ function dimRels(dim: HierarchyDim, label: string | undefined): string[] {
   return CORPORATE_PERSON_RELS;
 }
 
+/**
+ * Read-only entity listing for index pages and the overview.
+ * Additive helper — existing query semantics are untouched.
+ */
+export async function listNodes(
+  label?: string,
+  limit = 50,
+): Promise<Array<{ id: string; label?: string; name: string; created_at?: string | null }>> {
+  if (label) {
+    try {
+      assertNodeType(label);
+    } catch (err) {
+      throw new ApiError(400, err instanceof Error ? err.message : String(err));
+    }
+  }
+  const lim = Math.max(1, Math.min(Math.trunc(limit) || 50, 200));
+  const match = label ? `(n:\`${label}\`)` : "(n)";
+  const rows = await runRead(
+    `MATCH ${match} WHERE n.id IS NOT NULL ` +
+      `RETURN n.id AS id, head(labels(n)) AS label, n.name AS name, n.created_at AS created_at ` +
+      `ORDER BY n.created_at DESC, n.name ASC LIMIT ${lim}`,
+  );
+  return rows.map((r) => ({
+    id: String(r.id ?? ""),
+    label: typeof r.label === "string" ? r.label : undefined,
+    name: String(r.name ?? ""),
+    created_at: r.created_at == null ? null : String(toPlainValue(r.created_at)),
+  }));
+}
+
+/**
+ * Graph census for the overview: node counts per label, edge totals and
+ * confidence mix. Read-only; powers data-quality indicators.
+ */
+export async function getStats(): Promise<{
+  nodesByLabel: Record<string, number>;
+  nodeTotal: number;
+  edgeTotal: number;
+  byConfidence: Record<string, number>;
+}> {
+  const nodeRows = await runRead(
+    "MATCH (n) WHERE n.id IS NOT NULL RETURN head(labels(n)) AS label, count(*) AS c",
+  );
+  const edgeRows = await runRead(
+    "MATCH ()-[r]->() RETURN r.confidence AS conf, count(*) AS c",
+  );
+  const toNum = (v: unknown): number => Number((toPlainValue(v) as number) ?? 0);
+  const nodesByLabel: Record<string, number> = {};
+  let nodeTotal = 0;
+  for (const r of nodeRows) {
+    const c = toNum(r.c);
+    nodesByLabel[String(r.label ?? "?")] = c;
+    nodeTotal += c;
+  }
+  const byConfidence: Record<string, number> = {};
+  let edgeTotal = 0;
+  for (const r of edgeRows) {
+    const c = toNum(r.c);
+    byConfidence[String(r.conf ?? "unconfirmed")] = c;
+    edgeTotal += c;
+  }
+  return { nodesByLabel, nodeTotal, edgeTotal, byConfidence };
+}
+
 export async function hierarchy(
   rootId: string,
   dim: HierarchyDim,

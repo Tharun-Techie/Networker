@@ -1,18 +1,47 @@
 "use client";
 
-import { useState } from "react";
+import { Suspense, useEffect, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import Link from "next/link";
 import GraphCanvas from "@/components/GraphCanvas";
-import Nav from "@/components/Nav";
 import NodePicker from "@/components/NodePicker";
 import Typeahead from "@/components/Typeahead";
 import { api, type GraphNode, type GraphResult, type SearchHit } from "@/lib/api";
 
 export default function SearchPage() {
+  return (
+    <Suspense>
+      <SearchInner />
+    </Suspense>
+  );
+}
+
+function SearchInner() {
+  const searchParams = useSearchParams();
   const [q, setQ] = useState("");
   const [hits, setHits] = useState<SearchHit[]>([]);
   const [nodeA, setNodeA] = useState<GraphNode | null>(null);
   const [nodeB, setNodeB] = useState<GraphNode | null>(null);
+
+  const [searchErr, setSearchErr] = useState("");
+  const runSearch = (query: string) => {
+    setSearchErr("");
+    api
+      .search(query)
+      .then(setHits)
+      .catch((e) => setSearchErr(e instanceof Error ? e.message : "Search failed"));
+  };
+
+  // Deep links (sidebar search, index pages) carry ?q= and run on arrival.
+  useEffect(() => {
+    const initial = searchParams.get("q");
+    if (initial && initial.trim()) {
+      setQ(initial);
+      runSearch(initial);
+    }
+    // Run once on arrival; later edits are user-driven.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const [label, setLabel] = useState("");
   const [result, setResult] = useState<GraphResult>({ nodes: [], edges: [] });
 
@@ -28,7 +57,6 @@ export default function SearchPage() {
 
   return (
     <>
-      <Nav />
       <main className="nw-main">
         <h2>Search / Query</h2>
         <p className="subtle">Fuzzy name search, then relationship queries between any two nodes.</p>
@@ -54,16 +82,14 @@ export default function SearchPage() {
               onQueryChange={setQ}
               onSelect={(opt) => {
                 setQ(opt.primary);
-                api.search(opt.primary).then(setHits).catch(() => {});
+                runSearch(opt.primary);
               }}
             />
-            <button
-              className="btn-primary"
-              onClick={() => api.search(q).then(setHits).catch(() => {})}
-            >
+            <button className="btn-primary" onClick={() => runSearch(q)}>
               Search
             </button>
           </div>
+          {searchErr && <div className="err">{searchErr}</div>}
           {hits.length > 0 && (
             <ul className="list">
               {hits.map((h) => (

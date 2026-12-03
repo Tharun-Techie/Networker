@@ -4,7 +4,6 @@ import { useState } from "react";
 import Link from "next/link";
 import { ArrowDown, Check } from "lucide-react";
 import { ATTR_FIELDS, NODE_TYPES, REL_CATEGORIES, type NodeType } from "@networker/shared";
-import Nav from "@/components/Nav";
 import NodePicker from "@/components/NodePicker";
 import Typeahead from "@/components/Typeahead";
 import { api, type GraphNode } from "@/lib/api";
@@ -262,7 +261,6 @@ export default function AddPage() {
 
   return (
     <>
-      <Nav />
       <main className="nw-main">
         <h2>Add to the graph</h2>
         <p className="subtle">Entities first, then evidence, then relationships — or grow a hierarchy directly in step 5. Every edge needs a source.</p>
