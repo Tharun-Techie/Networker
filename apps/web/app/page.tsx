@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { ListTree, Network, Sparkles } from "lucide-react";
 import EvidencePanel from "@/components/EvidencePanel";
 import FilterPanel from "@/components/FilterPanel";
 import { NODE_TYPES } from "@networker/shared";
@@ -178,7 +179,7 @@ export default function ExplorePage() {
                     aria-pressed={view === "graph"}
                     onClick={() => setView("graph")}
                   >
-                    ⬡ Graph
+                    <Network size={13} /> Graph
                   </button>
                   <button
                     type="button"
@@ -186,7 +187,7 @@ export default function ExplorePage() {
                     aria-pressed={view === "tree"}
                     onClick={() => setView("tree")}
                   >
-                    🌳 Tree
+                    <ListTree size={13} /> Tree
                   </button>
                 </div>
                 <button
@@ -194,7 +195,7 @@ export default function ExplorePage() {
                   onClick={doInsight}
                   disabled={visible.nodes.length === 0}
                 >
-                  ✦ Network insight
+                  <Sparkles size={13} /> Network insight
                 </button>
               </div>
               {view === "graph" ? (

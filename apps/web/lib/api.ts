@@ -40,6 +40,27 @@ function post<T>(path: string, body: unknown): Promise<T> {
   });
 }
 
+function patch<T>(path: string, body: unknown): Promise<T> {
+  return req<T>(path, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+}
+
+function del<T>(path: string): Promise<T> {
+  return req<T>(path, { method: "DELETE" });
+}
+
+export interface Note {
+  id: string;
+  node_id: string;
+  body: string;
+  created_by: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
 export interface SearchHit {
   id: string;
   label: string;
@@ -113,6 +134,16 @@ export const api = {
         created_at: string;
       }>
     >(`/api/evidence/search?q=${encodeURIComponent(q)}&limit=${limit}`),
+  listNotes: (nodeId: string) =>
+    get<Note[]>(`/api/nodes/${encodeURIComponent(nodeId)}/notes`),
+  createNote: (nodeId: string, body: { body: string; created_by?: string | null }) =>
+    post<Note>(`/api/nodes/${encodeURIComponent(nodeId)}/notes`, body),
+  updateNote: (nodeId: string, noteId: string, body: { body: string }) =>
+    patch<Note>(`/api/nodes/${encodeURIComponent(nodeId)}/notes/${encodeURIComponent(noteId)}`, body),
+  deleteNote: (nodeId: string, noteId: string) =>
+    del<{ deleted: string }>(
+      `/api/nodes/${encodeURIComponent(nodeId)}/notes/${encodeURIComponent(noteId)}`,
+    ),
   setConfidence: (edgeId: string, confidence: string, actor = "") =>
     req<GraphEdge>(
       `/api/edges/${edgeId}/confidence?confidence=${confidence}&actor=${encodeURIComponent(actor)}`,

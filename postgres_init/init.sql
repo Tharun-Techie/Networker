@@ -38,3 +38,15 @@ CREATE TABLE IF NOT EXISTS audit_logs (
   detail JSONB NOT NULL DEFAULT '{}',
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+
+-- Personal knowledge management: private notes attached to graph entities.
+-- node_id references a Neo4j node id (no FK: the graph lives outside Postgres).
+CREATE TABLE IF NOT EXISTS notes (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  node_id TEXT NOT NULL,
+  body TEXT NOT NULL,
+  created_by TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS notes_node_id_idx ON notes (node_id);

@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
+import { ArrowDown, Check } from "lucide-react";
 import { ATTR_FIELDS, NODE_TYPES, REL_CATEGORIES, type NodeType } from "@networker/shared";
 import Nav from "@/components/Nav";
 import NodePicker from "@/components/NodePicker";
@@ -323,7 +324,7 @@ export default function AddPage() {
           {nMsg &&
             (nMsg.ok ? (
               <p className="mt">
-                ✅ {nMsg.text}{" "}
+                <Check size={13} /> {nMsg.text}{" "}
                 {nMsg.id && (
                   <Link href={nMsg.type === "Organization" ? `/org/${nMsg.id}` : `/person/${nMsg.id}`}>
                     <span className="mono">{nMsg.id}</span> →
@@ -390,7 +391,7 @@ export default function AddPage() {
           {evMsg &&
             (evMsg.ok && evMsg.id ? (
               <p className="mt">
-                ✅ {evMsg.text}
+                <Check size={13} /> {evMsg.text}
                 <br />
                 <span className="mono">{evMsg.id}</span>{" "}
                 <button
@@ -401,7 +402,7 @@ export default function AddPage() {
                     setSourceTitle(ev.title.trim());
                   }}
                 >
-                  Use as source ↓
+                  Use as source <ArrowDown size={13} />
                 </button>
               </p>
             ) : (
@@ -552,7 +553,7 @@ export default function AddPage() {
             </button>
           </div>
           {eMsg &&
-            (eMsg.ok ? <p className="mt">✅ {eMsg.text}</p> : <div className="err">{eMsg.text}</div>)}
+            (eMsg.ok ? <p className="mt"><Check size={13} /> {eMsg.text}</p> : <div className="err">{eMsg.text}</div>)}
         </div>
 
         <div className="card">
@@ -586,7 +587,7 @@ export default function AddPage() {
             <button onClick={submitVerify}>Mark verified</button>
           </div>
           {vMsg &&
-            (vMsg.ok ? <p className="mt">✅ {vMsg.text}</p> : <div className="err">{vMsg.text}</div>)}
+            (vMsg.ok ? <p className="mt"><Check size={13} /> {vMsg.text}</p> : <div className="err">{vMsg.text}</div>)}
         </div>
 
         <div className="card">
@@ -596,7 +597,7 @@ export default function AddPage() {
             Builders reuse the evidence source from step 3{" "}
             {source ? (
               <span>
-                (<strong>{sourceTitle || source.slice(0, 8)}</strong> ✅)
+                (<strong>{sourceTitle || source.slice(0, 8)}</strong> <Check size={13} />)
               </span>
             ) : (
               <em>(none set — save evidence in step 2 first)</em>
@@ -654,7 +655,7 @@ export default function AddPage() {
           </div>
           {subMsg &&
             (subMsg.ok ? (
-              <p className="mt">✅ {subMsg.text}</p>
+              <p className="mt"><Check size={13} /> {subMsg.text}</p>
             ) : (
               <div className="err">{subMsg.text}</div>
             ))}
@@ -714,7 +715,7 @@ export default function AddPage() {
           </div>
           {famMsg &&
             (famMsg.ok ? (
-              <p className="mt">✅ {famMsg.text}</p>
+              <p className="mt"><Check size={13} /> {famMsg.text}</p>
             ) : (
               <div className="err">{famMsg.text}</div>
             ))}
@@ -735,7 +736,7 @@ export default function AddPage() {
           </div>
           {repMsg &&
             (repMsg.ok ? (
-              <p className="mt">✅ {repMsg.text}</p>
+              <p className="mt"><Check size={13} /> {repMsg.text}</p>
             ) : (
               <div className="err">{repMsg.text}</div>
             ))}

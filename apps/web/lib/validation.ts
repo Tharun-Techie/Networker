@@ -45,6 +45,15 @@ export const loginSchema = z.object({
 
 export const confidenceSchema = z.enum(CONFIDENCES);
 
+export const noteCreateSchema = z.object({
+  body: z.string().min(1).max(10000),
+  created_by: z.string().max(320).nullable().optional(),
+});
+
+export const noteUpdateSchema = z.object({
+  body: z.string().min(1).max(10000),
+});
+
 export function parseOr400<T extends z.ZodTypeAny>(schema: T, data: unknown): z.output<T> {
   const res = schema.safeParse(data);
   if (!res.success) {
