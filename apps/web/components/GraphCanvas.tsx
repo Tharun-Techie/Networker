@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef } from "react";
+import { Maximize2, RefreshCw } from "lucide-react";
 import Graph from "graphology";
 import forceAtlas2 from "graphology-layout-forceatlas2";
 import Sigma from "sigma";
@@ -203,10 +204,10 @@ export default function GraphCanvas({
       <div ref={ref} className="graph-canvas" />
       <div className="graph-actions">
         <button type="button" className="btn-sm" onClick={() => controlsRef.current?.fit()}>
-          ⤢ Fit
+          <Maximize2 size={13} /> Fit
         </button>
         <button type="button" className="btn-sm" onClick={() => controlsRef.current?.relayout()}>
-          ⟲ Layout
+          <RefreshCw size={13} /> Layout
         </button>
       </div>
       <div className="graph-legend">

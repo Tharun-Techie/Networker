@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useState } from "react";
+import { ChevronDown, ChevronRight, Users } from "lucide-react";
 import type { GraphNode, TreeNode } from "@/lib/api";
 
 function profileHref(node: GraphNode): string | null {
@@ -27,7 +28,7 @@ function TreeItem({ tree, depth }: { tree: TreeNode; depth: number }) {
             aria-expanded={open}
             onClick={() => setOpen(!open)}
           >
-            {open ? "▾" : "▸"}
+            {open ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
           </button>
         ) : (
           <span className="tree-leaf">•</span>
@@ -55,7 +56,7 @@ function TreeItem({ tree, depth }: { tree: TreeNode; depth: number }) {
       </div>
       {tree.spouses && tree.spouses.length > 0 && (
         <div className="tiny tree-spouse">
-          ⚭ {tree.spouses.map((s) => s.name).join(", ")}
+          <Users size={12} /> {tree.spouses.map((s) => s.name).join(", ")}
         </div>
       )}
       {kids.length > 0 && open && (
