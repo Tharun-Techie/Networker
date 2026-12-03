@@ -1,7 +1,6 @@
 "use client";
 
 import { useState } from "react";
-import Nav from "@/components/Nav";
 import { api } from "@/lib/api";
 
 export default function LoginPage() {
@@ -27,7 +26,6 @@ export default function LoginPage() {
 
   return (
     <>
-      <Nav />
       <main className="nw-main">
         <div className="card" style={{ maxWidth: 440 }}>
           <h2>{mode === "login" ? "Sign in" : "Register"}</h2>

@@ -8,7 +8,6 @@ import { NODE_TYPES } from "@networker/shared";
 import GraphCanvas from "@/components/GraphCanvas";
 import HierarchyTree from "@/components/HierarchyTree";
 import InsightPanel from "@/components/InsightPanel";
-import Nav from "@/components/Nav";
 import Typeahead from "@/components/Typeahead";
 import {
   api,
@@ -101,7 +100,6 @@ export default function ExplorePage() {
 
   return (
     <>
-      <Nav />
       <main className="nw-main">
         <h2>Explore the network</h2>
         <p className="subtle">Search → expand → investigate. The graph is the interface.</p>

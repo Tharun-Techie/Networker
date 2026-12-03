@@ -6,7 +6,6 @@ import { Sparkles } from "lucide-react";
 import GraphCanvas from "@/components/GraphCanvas";
 import HierarchyTree from "@/components/HierarchyTree";
 import InsightPanel from "@/components/InsightPanel";
-import Nav from "@/components/Nav";
 import NotesPanel from "@/components/NotesPanel";
 import { api, type GraphResult, type Insight, type TimelineItem, type TreeNode } from "@/lib/api";
 
@@ -62,7 +61,6 @@ export default function OrgPage() {
 
   return (
     <>
-      <Nav />
       <main className="nw-main">
         <div className="card">
           <div className="profile-head">

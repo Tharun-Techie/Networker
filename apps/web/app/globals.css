@@ -296,8 +296,47 @@ label.flabel { display: block; font-size: 12px; font-weight: 700; color: var(--i
 .dlg h3 { margin-top: 0; }
 .dlg-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
 
-/* ---- application shell (Phase C target) ---- */
+/* ---- application shell ---- */
 .shell { display: grid; grid-template-columns: var(--sidebar-w) 1fr; min-height: 100vh; }
+.shell-main { min-width: 0; display: flex; flex-direction: column; min-height: 100vh; }
+.shell.collapsed { grid-template-columns: 60px 1fr; }
+.side-brand { display: flex; align-items: center; gap: 6px; padding: 2px 4px 12px; }
+.side-brand-link {
+  display: flex; align-items: center; gap: 10px;
+  font-weight: 800; font-size: 15px; color: var(--ink); flex: 1; min-width: 0;
+}
+.side-brand-link:hover { text-decoration: none; color: var(--ink); }
+.shell.collapsed .side-label { display: none; }
+.shell.collapsed .side-brand-link { justify-content: center; }
+.shell.collapsed .side-nav a { justify-content: center; }
+.side-nav a svg, .side-add svg, .side-brand-link svg { flex-shrink: 0; }
+.side-foot { margin-top: auto; padding-top: 10px; border-top: 1px solid var(--line); }
+.side-add {
+  display: flex; align-items: center; gap: 10px;
+  padding: 7px 10px; border-radius: var(--radius-sm);
+  color: var(--ink-2); font-weight: 600; font-size: 13.5px;
+}
+.side-add:hover { background: var(--muted-soft); text-decoration: none; color: var(--ink); }
+.side-overlay {
+  position: fixed; inset: 0; z-index: 40; background: rgba(16, 24, 40, 0.45);
+}
+.globalsearch { flex: 1; max-width: 600px; display: flex; align-items: center; gap: 10px; min-width: 0; }
+.topbar-menu { display: none; }
+.side-mobile-close { display: none; }
+@media (max-width: 960px) {
+  .shell, .shell.collapsed { grid-template-columns: 1fr; }
+  .sidebar {
+    position: fixed; left: 0; top: 0; bottom: 0; z-index: 50;
+    width: 248px; height: auto;
+    transform: translateX(-105%); transition: transform 0.18s ease;
+  }
+  .sidebar.open { transform: none; }
+  .shell.collapsed .side-label { display: inline; }
+  .shell.collapsed .side-nav a { justify-content: flex-start; }
+  .topbar-menu { display: inline-flex; }
+  .side-mobile-close { display: inline-flex; }
+  .side-collapse { display: none; }
+}
 .sidebar {
   border-right: 1px solid var(--line); background: var(--surface);
   padding: 14px 10px; display: flex; flex-direction: column; gap: 2px;
