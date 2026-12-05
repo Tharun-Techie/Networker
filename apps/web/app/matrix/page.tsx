@@ -370,7 +370,7 @@ function MatrixInner() {
                 <h4 className="mt">Relationship types</h4>
                 {relTypesPresent.map((r) => (
                   <label key={r} className="checkline">
-                    <input type="checkbox" checked={relFilter.length === 0 || relFilter.includes(r)} onChange={() => toggleRel(r)} /> <span className="mono">{r}</span>
+                    <input type="checkbox" checked={relFilter.length === 0 || relFilter.includes(r)} onChange={toggleRel} /> <span className="mono">{r}</span>
                   </label>
                 ))}
               </>

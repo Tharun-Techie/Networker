@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Maximize2 } from "lucide-react";
-import { nodeColor } from "./graphStyles";
+import { TYPE_STYLE } from "./nodeIcons";
 
 export interface MapPoint {
   key: string;
@@ -85,7 +85,7 @@ export default function LocationMap({
       layer.clearLayers();
       const bounds: Array<[number, number]> = [];
       for (const p of points) {
-        const color = nodeColor(p.label);
+        const color = p.label && TYPE_STYLE[p.label] ? TYPE_STYLE[p.label]!.color : "#4b5563";
         const selected = p.key === selectedKey;
         const marker = L.circleMarker([p.lat, p.lng], {
           radius: 8 + 2 * Math.sqrt(Math.max(p.count - 1, 0)),

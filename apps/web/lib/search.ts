@@ -10,28 +10,6 @@ export interface SearchHit {
   label: string;
   name: string;
   score: number;
-  /** True when the hit came from the fuzzy fallback (misspelling tolerant). */
-  fuzzy?: boolean;
-}
-
-const NODE_PROJ = "node {.*, label: head(labels(node))}";
-
-function toHits(
-  rows: Array<Record<string, unknown>>,
-  fuzzy: boolean,
-): SearchHit[] {
-  return rows
-    .map((r) => {
-      const n = (r.node ?? {}) as Record<string, unknown>;
-      return {
-        id: String(n.id ?? ""),
-        label: String(n.label ?? "?"),
-        name: String(n.name ?? ""),
-        score: Number(r.score ?? 1),
-        ...(fuzzy ? { fuzzy: true as const } : {}),
-      };
-    })
-    .filter((h) => h.id && h.name);
 }
 
 export async function searchNodes(q: string, limit = 20): Promise<SearchHit[]> {
@@ -74,30 +52,23 @@ export async function searchNodes(q: string, limit = 20): Promise<SearchHit[]> {
 
   // 2. Neo4j full-text fallback.
   try {
-    let exact: SearchHit[] = [];
-    try {
-      const fulltext = await runRead(
-        "CALL db.index.fulltext.queryNodes('node_names_ft', $q) " +
-          `YIELD node, score RETURN ${NODE_PROJ} AS node, ` +
-          "score ORDER BY score DESC LIMIT $limit",
-        { q: query, limit: neo4j.int(Math.trunc(limit)) },
-      );
-      exact = toHits(fulltext, false);
-    } catch {
-      exact = [];
-    }
-    if (exact.length > 0) return exact;
-    // 3. Fuzzy fallback: any-token full-text OR-rule plus a bounded
-    // substring scan, for misspellings and partial names.
-    const tokens = query.toLowerCase().split(/\s+/).filter((t) => t.length >= 2);
-    if (tokens.length === 0) return [];
-    const fuzzyRows = await runRead(
-      `MATCH (n) WHERE n.id IS NOT NULL AND ANY(t IN $tokens WHERE ` +
-        `toLower(n.name) CONTAINS t OR toLower(coalesce(n.aliases_text, '')) CONTAINS t) ` +
-        `RETURN ${NODE_PROJ} AS node, 0.5 AS score LIMIT $limit`,
-      { tokens, limit: neo4j.int(Math.trunc(limit)) },
+    const rows = await runRead(
+      "CALL db.index.fulltext.queryNodes('node_names_ft', $q) " +
+        "YIELD node, score RETURN node {.*, label: head(labels(node))} AS node, " +
+        "score ORDER BY score DESC LIMIT $limit",
+      { q: query, limit: neo4j.int(Math.trunc(limit)) },
     );
-    return toHits(fuzzyRows, true);
+    return rows
+      .map((r) => {
+        const n = (r.node ?? {}) as Record<string, unknown>;
+        return {
+          id: String(n.id ?? ""),
+          label: String(n.label ?? "?"),
+          name: String(n.name ?? ""),
+          score: Number(r.score ?? 1),
+        };
+      })
+      .filter((h) => h.id && h.name);
   } catch (err) {
     throw new Error(`Search unavailable (no OpenSearch, Neo4j error: ${err instanceof Error ? err.message : String(err)})`);
   }

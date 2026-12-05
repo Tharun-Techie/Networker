@@ -141,7 +141,6 @@ export interface SearchHit {
   label: string;
   name: string;
   score: number;
-  fuzzy?: boolean;
 }
 
 export const api = {
@@ -154,10 +153,8 @@ export const api = {
     if (until) params.set("until", until);
     return get<GraphResult>(`/api/graph/node/${id}/expand?${params.toString()}`);
   },
-  path: (from: string, to: string, mode: "shortest" | "strongest" = "shortest") =>
-    get<GraphResult>(
-      `/api/graph/path?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}&mode=${mode}`,
-    ),
+  path: (from: string, to: string) =>
+    get<GraphResult>(`/api/graph/path?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`),
   common: (a: string, b: string) =>
     get<GraphResult>(`/api/graph/common?a=${encodeURIComponent(a)}&b=${encodeURIComponent(b)}`),
   sharedEmployment: (a: string, b: string) =>
@@ -166,11 +163,6 @@ export const api = {
     ),
   connectors: (a: string, b: string) =>
     get<GraphResult>(`/api/graph/connectors?a=${encodeURIComponent(a)}&b=${encodeURIComponent(b)}`),
-  boardOverlap: (orgIds: string[]) => {
-    const params = new URLSearchParams();
-    orgIds.forEach((id) => params.append("org", id));
-    return get<GraphResult>(`/api/graph/board-overlap?${params.toString()}`);
-  },
   timeline: (id: string) => get<TimelineItem[]>(`/api/graph/node/${id}/timeline`),
   hierarchy: (
     root: string,
@@ -237,12 +229,7 @@ export const api = {
     get<{ entries: LocationEntry[]; unlocated: number }>(`/api/locations/directory`),
   subgraph: (ids: string[]) =>
     post<GraphResult>(`/api/graph/subgraph`, { ids }),
-  entities: (
-    params: Record<string, string | number | undefined> & {
-      connected_to?: string;
-      connected_label?: string;
-    },
-  ) => {
+  entities: (params: Record<string, string | number | undefined>) => {
     const q = new URLSearchParams();
     for (const [k, v] of Object.entries(params)) if (v !== undefined && v !== "") q.set(k, String(v));
     return get<{ rows: EntityRow[]; total: number; truncated: boolean }>(`/api/entities?${q.toString()}`);

@@ -640,11 +640,11 @@ function RelationshipsTab() {
             matchingCount={data.total}
             onExportFiltered={async () => {
               const all = await fetchAll<RelationshipRow>((page, pageSize) => api.relationships({ ...baseParams(), page, pageSize }));
-              doExport(all, "networker-relationships.csv", columns.filter((c) => c.defaultVisible !== false));
+              doExportRel(all, "networker-relationships.csv", columns.filter((c) => c.defaultVisible !== false));
             }}
             onExportSelected={async () => {
               const all = await fetchAll<RelationshipRow>((page, pageSize) => api.relationships({ ...baseParams(), page, pageSize }));
-              doExport(all.filter((r) => selection.has(r.id)), "networker-relationships-selected.csv", columns.filter((c) => c.defaultVisible !== false));
+              doExportRel(all.filter((r) => selection.has(r.id)), "networker-relationships-selected.csv", columns.filter((c) => c.defaultVisible !== false));
             }}
             onRowOpen={(r) => setOpenId(r.id)}
             emptyText="No relationships match these filters."

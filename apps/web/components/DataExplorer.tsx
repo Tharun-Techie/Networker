@@ -153,7 +153,7 @@ export default function DataExplorer<T>({
     const startX = e.clientX;
     const onMove = (ev: MouseEvent) => {
       const w = Math.max(60, Math.min(600, current + (ev.clientX - startX)));
-      setPrefs((p) => ({ visible: null, order: null, pageSize, ...(p ?? {}), widths: { ...((p ?? {}).widths ?? {}), [key]: w } }));
+      setPrefs((p) => ({ visible: null, order: null, widths: {}, pageSize, ...(p ?? {}), widths: { ...((p ?? {}).widths ?? {}), [key]: w } }));
     };
     const onUp = () => {
       document.removeEventListener("mousemove", onMove);
