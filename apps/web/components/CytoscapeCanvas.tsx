@@ -28,7 +28,7 @@ const DOUBLE_TAP_MS = 350;
 /** Labels appear at or above this zoom; hubs/selected nodes always label. */
 const LABEL_ZOOM = 1;
 
-function ShapeGlyph({ shape, color }: { shape: string; color: string }) {
+export function ShapeGlyph({ shape, color }: { shape: string; color: string }) {
   const common = { width: 16, height: 16, viewBox: "0 0 16 16" };
   const body =
     shape === "ellipse" ? (

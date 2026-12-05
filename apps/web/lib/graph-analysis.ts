@@ -109,44 +109,83 @@ function bridgesOf(adj: Map<string, Set<string>>, cut: string): [string, string]
 }
 
 /**
- * Community detection via label propagation with a deterministic seed
- * (sorted ids). Returns node id -> community index (0..k-1).
+ * Community detection via greedy modularity maximization
+ * (Clauset-Newman-Moore). Deterministic: ties break on sorted community
+ * keys, so the same graph always yields the same groups. Label propagation
+ * was tried first but floods across single bridge edges (two triangles
+ * joined by one edge collapse to one group); modularity keeps them apart.
+ * Returns node id -> community index (0..k-1).
  */
-export function detectCommunities(g: GraphResult, maxIter = 20): Map<string, number> {
-  const adj = adjacency(g);
-  const ids = [...adj.keys()].sort();
-  const label = new Map(ids.map((id, i) => [id, i]));
-  for (let iter = 0; iter < maxIter; iter++) {
-    let changed = false;
-    for (const id of ids) {
-      const counts = new Map<number, number>();
-      for (const nb of adj.get(id) ?? []) {
-        const l = label.get(nb)!;
-        counts.set(l, (counts.get(l) ?? 0) + 1);
-      }
-      if (counts.size === 0) continue;
-      let best = label.get(id)!;
-      let bestCount = -1;
-      for (const [l, c] of [...counts].sort((a, b) => a[0] - b[0])) {
-        if (c > bestCount) {
-          best = l;
-          bestCount = c;
-        }
-      }
-      if (best !== label.get(id)) {
-        label.set(id, best);
-        changed = true;
+export function detectCommunities(g: GraphResult): Map<string, number> {
+  const ids = g.nodes.map((n) => n.id).sort();
+  // Undirected edge weights (parallel edges add up).
+  const weight = new Map<string, number>();
+  const pairKey = (a: string, b: string) => (a < b ? `${a}|${b}` : `${b}|${a}`);
+  for (const e of g.edges) {
+    if (e.from_id === e.to_id) continue;
+    const k = pairKey(e.from_id, e.to_id);
+    weight.set(k, (weight.get(k) ?? 0) + 1);
+  }
+  let m = 0;
+  for (const w of weight.values()) m += w;
+  if (m === 0) return new Map(ids.map((id) => [id, 0]));
+
+  // Each node starts in its own community, keyed by sorted member list.
+  const members = new Map<string, Set<string>>(ids.map((id) => [id, new Set([id])]));
+  const degree = new Map<string, number>(ids.map((id) => [id, 0]));
+  for (const [k, w] of weight) {
+    const [a, b] = k.split("|") as [string, string];
+    degree.set(a, (degree.get(a) ?? 0) + w);
+    degree.set(b, (degree.get(b) ?? 0) + w);
+  }
+  const commOf = new Map(ids.map((id) => [id, id]));
+  const commDegree = (c: string) =>
+    [...(members.get(c) ?? [])].reduce((t, id) => t + (degree.get(id) ?? 0), 0);
+
+  for (;;) {
+    // Aggregate inter-community weight per pair.
+    const between = new Map<string, number>();
+    for (const [k, w] of weight) {
+      const [a, b] = k.split("|") as [string, string];
+      const ca = commOf.get(a)!;
+      const cb = commOf.get(b)!;
+      if (ca === cb) continue;
+      const pk = pairKey(ca, cb);
+      between.set(pk, (between.get(pk) ?? 0) + w);
+    }
+    let bestKey: string | null = null;
+    let bestGain = 0;
+    for (const pk of [...between.keys()].sort()) {
+      const [ca, cb] = pk.split("|") as [string, string];
+      const eij = (between.get(pk) ?? 0) / m;
+      const gain = 2 * (eij - (commDegree(ca) * commDegree(cb)) / (4 * m * m));
+      if (gain > bestGain + 1e-12) {
+        bestGain = gain;
+        bestKey = pk;
       }
     }
-    if (!changed) break;
+    if (bestKey === null) break;
+    const [ca, cb] = bestKey.split("|") as [string, string];
+    const keep = ca < cb ? ca : cb;
+    const drop = ca < cb ? cb : ca;
+    for (const id of members.get(drop) ?? []) {
+      members.get(keep)!.add(id);
+    }
+    members.delete(drop);
+    // Re-key by sorted members so keys stay canonical.
+    const rekeyed = new Map<string, Set<string>>();
+    for (const s of members.values()) rekeyed.set([...s].sort().join("|"), s);
+    members.clear();
+    for (const [k, s] of rekeyed) members.set(k, s);
+    for (const [k, s] of members) for (const id of s) commOf.set(id, k);
   }
-  const renumber = new Map<number, number>();
+
+  const keys = [...members.keys()].sort();
   const out = new Map<string, number>();
-  for (const id of ids) {
-    const l = label.get(id)!;
-    if (!renumber.has(l)) renumber.set(l, renumber.size);
-    out.set(id, renumber.get(l)!);
-  }
+  keys.forEach((k, i) => {
+    for (const id of members.get(k) ?? []) out.set(id, i);
+  });
+  for (const id of ids) if (!out.has(id)) out.set(id, keys.length);
   return out;
 }
 

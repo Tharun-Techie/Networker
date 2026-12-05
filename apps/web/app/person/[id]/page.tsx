@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { Sparkles } from "lucide-react";
 import { REL_CATEGORIES } from "@networker/shared";
-import GraphCanvas from "@/components/GraphCanvas";
+import CytoscapeCanvas from "@/components/CytoscapeCanvas";
 import HierarchyTree from "@/components/HierarchyTree";
 import InsightPanel from "@/components/InsightPanel";
 import NotesPanel from "@/components/NotesPanel";
@@ -181,7 +181,7 @@ export default function PersonPage() {
             </div>
           )}
           <div className="mt">
-            <GraphCanvas nodes={graph.nodes} edges={graph.edges} />
+            <CytoscapeCanvas nodes={graph.nodes} edges={graph.edges} />
           </div>
         </div>
       </main>

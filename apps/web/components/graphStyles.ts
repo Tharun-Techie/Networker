@@ -81,7 +81,7 @@ export function nodeShape(label?: string): string {
   return (label && NODE_SHAPE[label]) || "ellipse";
 }
 
-export function nodeColor(label?: string): string {
+export function nodeColor(label?: string | null): string {
   return (label && NODE_COLOR[label]) || "#64748b";
 }
 
