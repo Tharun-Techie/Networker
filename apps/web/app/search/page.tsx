@@ -1,12 +1,13 @@
 "use client";
 
 import { Suspense, useEffect, useState } from "react";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
-import GraphCanvas from "@/components/GraphCanvas";
+import CytoscapeCanvas from "@/components/CytoscapeCanvas";
 import NodePicker from "@/components/NodePicker";
 import Typeahead from "@/components/Typeahead";
-import { api, type GraphNode, type GraphResult, type SearchHit } from "@/lib/api";
+import { NODE_TYPES } from "@networker/shared";
+import { api, type EntityRow, type GraphNode, type GraphResult, type SearchHit } from "@/lib/api";
 
 export default function SearchPage() {
   return (
@@ -17,11 +18,52 @@ export default function SearchPage() {
 }
 
 function SearchInner() {
+  const router = useRouter();
   const searchParams = useSearchParams();
   const [q, setQ] = useState("");
   const [hits, setHits] = useState<SearchHit[]>([]);
   const [nodeA, setNodeA] = useState<GraphNode | null>(null);
   const [nodeB, setNodeB] = useState<GraphNode | null>(null);
+  const [facetAnchor, setFacetAnchor] = useState<GraphNode | null>(null);
+  const [facetType, setFacetType] = useState<string>("Person");
+  const [facetAlso, setFacetAlso] = useState<GraphNode | null>(null);
+  const [facetRows, setFacetRows] = useState<EntityRow[] | null>(null);
+  const [facetErr, setFacetErr] = useState("");
+  const [facetLoading, setFacetLoading] = useState(false);
+
+  const runFaceted = async () => {
+    if (!facetAnchor) return;
+    setFacetErr("");
+    setFacetLoading(true);
+    try {
+      const first = await api.entities({
+        connected_to: facetAnchor.id,
+        connected_label: facetType,
+        pageSize: 100,
+      });
+      let rows = first.rows;
+      if (facetAlso) {
+        const second = await api.entities({ connected_to: facetAlso.id, pageSize: 100 });
+        const ids = new Set(second.rows.map((r) => r.id));
+        rows = rows.filter((r) => ids.has(r.id));
+      }
+      setFacetRows(rows);
+    } catch (e) {
+      setFacetErr(e instanceof Error ? e.message : "Faceted search failed");
+      setFacetRows([]);
+    } finally {
+      setFacetLoading(false);
+    }
+  };
+
+  const openInGraph = (id: string) => {
+    try {
+      window.sessionStorage.setItem("nw.openEgo", id);
+    } catch {
+      /* handoff is a convenience */
+    }
+    router.push("/");
+  };
 
   const [searchErr, setSearchErr] = useState("");
   const runSearch = (query: string) => {
@@ -75,7 +117,7 @@ function SearchInner() {
                 return items.map((h) => ({
                   id: h.id,
                   primary: h.name,
-                  secondary: `match ${h.score.toFixed(2)}`,
+                  secondary: `${h.fuzzy ? "~ fuzzy · " : ""}match ${h.score.toFixed(2)}`,
                   badge: h.label,
                 }));
               }}
@@ -155,6 +197,62 @@ function SearchInner() {
           </div>
         </div>
 
+        <div className="card">
+          <h3>Faceted query</h3>
+          <p className="tiny">
+            Answer questions like “people at org X connected to family Y”. Pick an anchor, a
+            target type, and optionally a second anchor to intersect.
+          </p>
+          <div className="row wrap">
+            <div style={{ flex: 1, minWidth: 240 }}>
+              <NodePicker label="Anchor entity" value={facetAnchor} onPick={setFacetAnchor} />
+            </div>
+            <div style={{ minWidth: 160 }}>
+              <label className="flabel">Target type</label>
+              <select
+                value={facetType}
+                onChange={(e) => setFacetType(e.target.value)}
+                style={{ font: "inherit", padding: 6, borderRadius: 6 }}
+              >
+                {NODE_TYPES.map((t) => (
+                  <option key={t} value={t}>
+                    {t}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div style={{ flex: 1, minWidth: 240 }}>
+              <NodePicker label="Also connected to (optional)" value={facetAlso} onPick={setFacetAlso} />
+            </div>
+          </div>
+          <div className="row wrap mt">
+            <button className="btn-primary" disabled={!facetAnchor || facetLoading} onClick={() => void runFaceted()}>
+              {facetLoading ? "Searching…" : "Run faceted query"}
+            </button>
+          </div>
+          {facetErr && <div className="err">{facetErr}</div>}
+          {facetRows !== null && (
+            <ul className="list mt">
+              {facetRows.length === 0 ? (
+                <li className="empty">No entities match — try a different anchor or type.</li>
+              ) : (
+                facetRows.map((r) => (
+                  <li key={r.id}>
+                    <span className={`badge b-type-${r.label}`}>{r.label}</span>
+                    <span className="grow">
+                      <strong>{r.name}</strong>
+                      <span className="tiny"> · {r.relCount} relationships</span>
+                    </span>
+                    <button type="button" className="btn-sm" onClick={() => openInGraph(r.id)}>
+                      Open in graph
+                    </button>
+                  </li>
+                ))
+              )}
+            </ul>
+          )}
+        </div>
+
         {(label || result.nodes.length > 0) && (
           <div className="card">
             <h3>
@@ -163,7 +261,7 @@ function SearchInner() {
                 {result.nodes.length} nodes · {result.edges.length} edges
               </span>
             </h3>
-            <GraphCanvas nodes={result.nodes} edges={result.edges} />
+            <CytoscapeCanvas nodes={result.nodes} edges={result.edges} />
           </div>
         )}
       </main>
