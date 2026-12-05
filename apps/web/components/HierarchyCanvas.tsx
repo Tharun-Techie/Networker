@@ -1,15 +1,23 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
+import cytoscape, { type CytoscapeOptions, type ElementDefinition } from "cytoscape";
 import { Maximize2 } from "lucide-react";
-import Graph from "graphology";
-import Sigma from "sigma";
-import getNodeImageProgram from "sigma/rendering/webgl/programs/node.image";
 import type { GraphEdge, GraphNode, TreeNode } from "@/lib/api";
-import { TYPE_STYLE, styleFor } from "./nodeIcons";
+import { ShapeGlyph } from "./CytoscapeCanvas";
+import {
+  confDash,
+  edgeColor,
+  edgeWidth,
+  nodeColor,
+  nodeShape,
+  relArrow,
+} from "./graphStyles";
 
 const HSPACE = 26;
 const VSPACE = 20;
+/** Cytoscape units are screen px — scale the tidy tree slots up. */
+const SCALE = 8;
 const DOUBLE_CLICK_MS = 350;
 
 export interface HierarchyControls {
@@ -47,12 +55,12 @@ function layoutTree(root: TreeNode): { pos: Map<string, { x: number; y: number }
     if (t.children.length === 0) {
       const x = cursor * HSPACE;
       cursor += 1;
-      pos.set(t.node.id, { x, y: -depth * VSPACE });
+      pos.set(t.node.id, { x, y: depth * VSPACE });
       return x;
     }
     const xs = t.children.map((c) => visit(c, depth + 1));
     const x = (Math.min(...xs) + Math.max(...xs)) / 2;
-    pos.set(t.node.id, { x, y: -depth * VSPACE });
+    pos.set(t.node.id, { x, y: depth * VSPACE });
     return x;
   };
   visit(root, 0);
@@ -74,10 +82,10 @@ function flatten(root: TreeNode): Map<string, GraphNode> {
 }
 
 /**
- * Interactive hierarchy visualization (ownership / corporate).
- * Same Sigma/Graphology stack and node language as the network graph:
- * distinct org/person icons, directed arrows, confidence-colored edges,
- * pan/zoom, click select, double-click expand, Esc/F keyboard shortcuts.
+ * Interactive hierarchy visualization (ownership / corporate) on Cytoscape:
+ * shape+color node language shared with the network canvas, directed
+ * arrows, confidence-styled edges, pan/zoom, click select, double-click
+ * expand, Esc/F keyboard shortcuts.
  */
 export default function HierarchyCanvas({
   tree,
@@ -97,145 +105,177 @@ export default function HierarchyCanvas({
   controlsRef?: React.MutableRefObject<HierarchyControls | null>;
 }) {
   const ref = useRef<HTMLDivElement>(null);
-  const graphRef = useRef<Graph | null>(null);
-  const sigmaRef = useRef<Sigma | null>(null);
-  const [ready, setReady] = useState(false);
+  const cyRef = useRef<cytoscape.Core | null>(null);
 
   const cbRef = useRef({ onSelectNode, onSelectEdge, onExpandNode });
   cbRef.current = { onSelectNode, onSelectEdge, onExpandNode };
+  const dataRef = useRef(tree);
+  dataRef.current = tree;
 
-  const layout = tree ? layoutTree(tree) : null;
-  const nodesById = tree ? flatten(tree) : new Map<string, GraphNode>();
-
-  const fit = () => {
-    const renderer = sigmaRef.current;
-    const graph = graphRef.current;
-    if (!renderer || !graph || graph.order === 0) return;
-    renderer.getCamera().animate({ x: 0.5, y: 0.5, angle: 0, ratio: 1.15 }, { duration: 400 });
-  };
-
+  const fit = () => cyRef.current?.fit(undefined, 30);
   const centerOn = (id: string) => {
-    const graph = graphRef.current;
-    const renderer = sigmaRef.current;
-    if (!graph || !renderer || !graph.hasNode(id)) return;
-    const vp = renderer.graphToViewport({
-      x: graph.getNodeAttribute(id, "x"),
-      y: graph.getNodeAttribute(id, "y"),
-    });
-    const framed = renderer.viewportToFramedGraph(vp);
-    renderer.getCamera().animate({ x: framed.x, y: framed.y, angle: 0, ratio: 0.6 }, { duration: 400 });
+    const cy = cyRef.current;
+    const n = cy?.getElementById(id);
+    if (!cy || !n || n.empty()) return;
+    cy.animate({ center: { eles: n }, zoom: 1 }, { duration: 400 });
   };
 
-  // Mount once; data syncs incrementally below.
+  // Mount once; data syncs below.
   useEffect(() => {
     if (!ref.current) return;
-    const container = ref.current;
-    const graph = new Graph();
-    graphRef.current = graph;
-    const renderer = new Sigma(graph, container, {
-      nodeProgramClasses: { image: getNodeImageProgram() },
-      renderEdgeLabels: true,
+    const cy = cytoscape({
+      container: ref.current,
+      style: [
+        {
+          selector: "node",
+          style: {
+            shape: "data(shape)",
+            "background-color": "data(color)",
+            width: "data(size)",
+            height: "data(size)",
+            label: "data(name)",
+            "font-size": 11,
+            "text-valign": "bottom",
+            "text-margin-y": 6,
+            color: "#0f172a",
+            "text-background-color": "#ffffff",
+            "text-background-opacity": 0.85,
+            "text-background-padding": 2,
+          },
+        },
+        {
+          selector: "edge",
+          style: {
+            "line-color": "data(color)",
+            width: "data(width)",
+            "line-style": "data(dash)",
+            "target-arrow-shape": "data(arrow)",
+            "target-arrow-color": "data(color)",
+            "curve-style": "bezier",
+            label: "data(rel)",
+            "font-size": 10,
+            color: "#334155",
+            "text-background-color": "#ffffff",
+            "text-background-opacity": 0.9,
+            "text-background-padding": 2,
+          },
+        },
+        {
+          selector: ".selected",
+          style: { "border-width": 3, "border-color": "#0f172a" },
+        },
+        {
+          selector: "edge.selected",
+          style: { "line-color": "#0f172a", "target-arrow-color": "#0f172a", width: 4 },
+        },
+      ] as unknown as NonNullable<CytoscapeOptions["style"]>,
+      minZoom: 0.2,
+      maxZoom: 2.5,
     });
-    sigmaRef.current = renderer;
+    cyRef.current = cy;
     if (controlsRef) controlsRef.current = { fit, centerOn };
 
-    let lastClick: { id: string; at: number } | null = null;
-    const edgeLookup = () =>
-      new Map((layout?.edges ?? []).map((e) => [e.id, e.edge] as const));
-
-    renderer.on("clickNode", ({ node }) => {
+    let lastTap: { id: string; at: number } | null = null;
+    cy.on("tap", "node", (evt) => {
+      const id = evt.target.id();
       const now = Date.now();
-      cbRef.current.onSelectNode?.(node);
+      cbRef.current.onSelectNode?.(id);
       cbRef.current.onSelectEdge?.(null);
-      if (lastClick && lastClick.id === node && now - lastClick.at < DOUBLE_CLICK_MS) {
-        lastClick = null;
-        cbRef.current.onExpandNode?.(node);
+      if (lastTap && lastTap.id === id && now - lastTap.at < DOUBLE_CLICK_MS) {
+        lastTap = null;
+        cbRef.current.onExpandNode?.(id);
       } else {
-        lastClick = { id: node, at: now };
+        lastTap = { id, at: now };
       }
     });
-    renderer.on("clickEdge", ({ edge }) => {
-      cbRef.current.onSelectEdge?.(edgeLookup().get(edge) ?? null);
+    cy.on("tap", "edge", (evt) => {
+      const layout = dataRef.current ? layoutTree(dataRef.current) : null;
+      const found = layout?.edges.find((e) => e.id === evt.target.id())?.edge ?? null;
+      cbRef.current.onSelectEdge?.(found);
       cbRef.current.onSelectNode?.(null);
     });
-    renderer.on("clickStage", () => {
-      cbRef.current.onSelectNode?.(null);
-      cbRef.current.onSelectEdge?.(null);
+    cy.on("tap", (evt) => {
+      if (evt.target === cy) {
+        cbRef.current.onSelectNode?.(null);
+        cbRef.current.onSelectEdge?.(null);
+      }
     });
 
-    setReady(true);
     return () => {
-      renderer.kill();
-      sigmaRef.current = null;
-      graphRef.current = null;
+      cy.destroy();
+      cyRef.current = null;
       if (controlsRef) controlsRef.current = null;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Sync tree data: add/remove/update in place.
+  // Sync tree data: add/remove/update in place, positions from the tidy layout.
   useEffect(() => {
-    const graph = graphRef.current;
-    const renderer = sigmaRef.current;
-    if (!graph || !renderer || !ready || !layout) return;
+    const cy = cyRef.current;
+    if (!cy || !tree) return;
+    const layout = layoutTree(tree);
+    const nodesById = flatten(tree);
 
-    const incoming = new Set(nodesById.keys());
-    const doomed: string[] = [];
-    graph.forEachNode((id) => {
-      if (!incoming.has(id)) doomed.push(id);
+    cy.edges().forEach((e) => {
+      if (!layout.edges.some((l) => l.id === e.id())) e.remove();
     });
-    for (const id of doomed) graph.dropNode(id);
+    cy.nodes().forEach((n) => {
+      if (!nodesById.has(n.id())) n.remove();
+    });
 
     for (const [id, n] of nodesById) {
       const p = layout.pos.get(id) ?? { x: 0, y: 0 };
-      const style = styleFor(n.label);
-      if (!graph.hasNode(id)) {
-        graph.addNode(id, {
-          label: n.name,
-          x: p.x,
-          y: p.y,
-          size: style.size,
-          color: style.color,
-          type: "image",
-          image: style.icon,
-        });
+      const data = {
+        id,
+        name: n.name,
+        shape: nodeShape(n.label),
+        color: nodeColor(n.label),
+        size: 30,
+      };
+      const existing = cy.getElementById(id);
+      if (existing.empty()) {
+        cy.add({
+          data,
+          position: { x: p.x * SCALE, y: p.y * SCALE },
+        } as unknown as ElementDefinition);
       } else {
-        graph.setNodeAttribute(id, "x", p.x);
-        graph.setNodeAttribute(id, "y", p.y);
-        graph.setNodeAttribute(id, "label", n.name);
+        existing.data("name", data.name);
+        existing.data("shape", data.shape);
+        existing.data("color", data.color);
+        existing.position({ x: p.x * SCALE, y: p.y * SCALE });
       }
-      const selected = id === selectedNodeId;
-      graph.setNodeAttribute(id, "size", style.size * (selected ? 1.7 : 1));
+      existing.toggleClass("selected", id === selectedNodeId);
     }
 
-    const want = new Map(layout.edges.map((e) => [e.id, e]));
-    const stale: string[] = [];
-    graph.forEachEdge((id) => {
-      if (!want.has(id)) stale.push(id);
-    });
-    for (const id of stale) graph.dropEdge(id);
     for (const e of layout.edges) {
-      if (!graph.hasEdge(e.id) && graph.hasNode(e.from) && graph.hasNode(e.to)) {
+      const data = {
+        id: e.id,
+        source: e.from,
+        target: e.to,
+        rel: e.rel,
+        color: e.rel ? edgeColor(e.rel) : "#64748b",
+        width: e.edge ? edgeWidth(e.edge.confidence) : 2,
+        dash: e.edge ? confDash(e.edge.confidence) : "solid",
+        arrow: "triangle" as const,
+      };
+      const existing = cy.getElementById(e.id);
+      if (existing.empty()) {
+        if (cy.getElementById(e.from).empty() || cy.getElementById(e.to).empty()) continue;
         try {
-          graph.addEdgeWithKey(e.id, e.from, e.to, {
-            label: e.rel,
-            type: "arrow",
-            size: 2,
-            color: "#64748b",
-          });
+          cy.add({ data } as unknown as ElementDefinition);
         } catch {
           /* duplicate */
         }
+      } else {
+        existing.data("color", data.color);
+        existing.data("width", data.width);
+        existing.data("rel", data.rel);
       }
-      if (graph.hasEdge(e.id)) {
-        const selected = e.id === selectedEdgeId;
-        graph.setEdgeAttribute(e.id, "color", selected ? "#0f172a" : "#64748b");
-        graph.setEdgeAttribute(e.id, "size", selected ? 3.5 : 2);
-      }
+      cy.getElementById(e.id).toggleClass("selected", e.id === selectedEdgeId);
     }
-    renderer.refresh();
+    cy.fit(undefined, 30);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tree, selectedNodeId, selectedEdgeId, ready]);
+  }, [tree, selectedNodeId, selectedEdgeId]);
 
   const onKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === "Escape") {
@@ -257,7 +297,7 @@ export default function HierarchyCanvas({
       <div className="graph-legend">
         {["Organization", "Person"].map((t) => (
           <span key={t}>
-            <img src={TYPE_STYLE[t]?.icon} alt={t} width={16} height={16} />
+            <ShapeGlyph shape={nodeShape(t)} color={nodeColor(t)} />
             {t}
           </span>
         ))}

@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import GraphCanvas from "@/components/GraphCanvas";
+import CytoscapeCanvas from "@/components/CytoscapeCanvas";
 import NodePicker from "@/components/NodePicker";
 import DataTable from "@/components/ui/DataTable";
 import { ErrorState } from "@/components/ui/States";
@@ -81,7 +81,7 @@ export default function RelationshipsPage() {
                 {result.nodes.length} nodes · {result.edges.length} edges
               </span>
             </h3>
-            <GraphCanvas nodes={result.nodes} edges={result.edges} />
+            <CytoscapeCanvas nodes={result.nodes} edges={result.edges} />
           </div>
           <div className="card">
             <h3>Relationships found</h3>
