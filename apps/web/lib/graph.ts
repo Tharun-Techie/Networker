@@ -260,6 +260,29 @@ export async function shortestPath(fromId: string, toId: string) {
   };
 }
 
+/**
+ * Strongest path (max confidence weight) up to 6 hops; ties break to
+ * fewer hops. Weights: verified 3, inferred 2, unconfirmed (or missing) 1.
+ */
+export async function strongestPath(fromId: string, toId: string) {
+  const rows = await runRead(
+    `MATCH p = (a {id: $from_id})-[*..6]-(b {id: $to_id}) ` +
+      `WITH p, REDUCE(w = 0, r IN relationships(p) | w + ` +
+      `CASE coalesce(r.confidence, 'unconfirmed') ` +
+      `WHEN 'verified' THEN 3 WHEN 'inferred' THEN 2 ELSE 1 END) AS weight ` +
+      `RETURN [m IN nodes(p) | ${nodeProj("m")}] AS nodes, ` +
+      `[q IN relationships(p) | ${relProj("q")}] AS edges ` +
+      `ORDER BY weight DESC, length(p) ASC LIMIT 1`,
+    { from_id: fromId, to_id: toId },
+  );
+  if (rows.length === 0) return { nodes: [], edges: [] };
+  const row = rows[0]!;
+  return {
+    nodes: ((row.nodes as unknown[]) ?? []).map(cleanNode),
+    edges: (((row.edges as unknown[]) ?? []) as unknown[]).map(cleanEdge),
+  };
+}
+
 export async function commonConnections(a: string, b: string) {
   const rows = await runRead(
     `MATCH (x {id: $a})--(c)--(y {id: $b}) WHERE x <> y ` +
@@ -698,6 +721,10 @@ export interface EntityQuery {
   label?: string;
   location?: string;
   minRels?: number;
+  /** Only rows directly connected to this node id. */
+  connected_to?: string;
+  /** Label constraint applied together with `connected_to`. */
+  connected_label?: string;
   /** Comma-separated keys: name, added, rels, location. */
   sort?: string;
   /** Comma-separated dirs aligned to sort; last repeats. */
@@ -788,6 +815,15 @@ export async function listEntitiesPaged(q: EntityQuery): Promise<{
   if (q.label) list = list.filter((e) => e.label === q.label);
   if (loc) list = list.filter((e) => (e.location ?? "").toLowerCase().includes(loc));
   if (minRels > 0) list = list.filter((e) => e.relCount >= minRels);
+  if (q.connected_to) {
+    const nbRows = await runRead(
+      `MATCH (anchor {id: $id})--(n) WHERE n.id IS NOT NULL RETURN DISTINCT n.id AS id`,
+      { id: q.connected_to },
+    );
+    const neighbors = new Set(nbRows.map((r) => String(r.id ?? "")));
+    list = list.filter((e) => neighbors.has(e.id));
+    if (q.connected_label) list = list.filter((e) => e.label === q.connected_label);
+  }
 
   const specs = parseSort(q.sort, q.dir, ENTITY_SORT_KEYS);
   list.sort((a, b) => {

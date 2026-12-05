@@ -2,6 +2,8 @@
 
 import { NODE_TYPES, REL_CATEGORIES, REL_TYPES } from "@networker/shared";
 
+export const CONFIDENCE_LEVELS = ["verified", "inferred", "unconfirmed"] as const;
+
 export { NODE_TYPES, REL_TYPES, REL_CATEGORIES };
 
 export default function FilterPanel({
@@ -15,6 +17,8 @@ export default function FilterPanel({
   setUntil,
   nodeTypes,
   setNodeTypes,
+  confidence,
+  setConfidence,
 }: {
   rel: string[];
   setRel: (r: string[]) => void;
@@ -26,6 +30,8 @@ export default function FilterPanel({
   setUntil: (s: string) => void;
   nodeTypes?: string[];
   setNodeTypes?: (t: string[]) => void;
+  confidence?: string[];
+  setConfidence?: (c: string[]) => void;
 }) {
   const toggle = (r: string) =>
     setRel(rel.includes(r) ? rel.filter((x) => x !== r) : [...rel, r]);
@@ -39,13 +45,13 @@ export default function FilterPanel({
     <>
       <div className="rail-section">
         <h4>Traversal</h4>
-        <label className="flabel">Depth (1–4)</label>
+        <label className="flabel">Depth (1–3)</label>
         <input
           type="number"
           min={1}
-          max={4}
+          max={3}
           value={depth}
-          onChange={(e) => setDepth(Number(e.target.value))}
+          onChange={(e) => setDepth(Math.max(1, Math.min(3, Number(e.target.value))))}
           style={{ width: "100%" }}
         />
         <div className="mt">
@@ -74,6 +80,27 @@ export default function FilterPanel({
             <label key={t} className="checkline">
               <input type="checkbox" checked={nodeTypes.includes(t)} onChange={() => toggleType(t)} />{" "}
               {t}
+            </label>
+          ))}
+        </div>
+      )}
+      {confidence && setConfidence && (
+        <div className="rail-section">
+          <h4>Confidence</h4>
+          {CONFIDENCE_LEVELS.map((c) => (
+            <label key={c} className="checkline">
+              <input
+                type="checkbox"
+                checked={confidence.includes(c)}
+                onChange={() =>
+                  setConfidence(
+                    confidence.includes(c)
+                      ? confidence.filter((x) => x !== c)
+                      : [...confidence, c],
+                  )
+                }
+              />{" "}
+              {c}
             </label>
           ))}
         </div>
