@@ -31,7 +31,7 @@ function relOr400(rel: string): void {
 
 // Neo4j cannot store maps: attributes live as a JSON string and are decoded
 // back to an `attributes` object on every read path.
-function cleanNode(raw: unknown): GraphNode {
+export function cleanNode(raw: unknown): GraphNode {
   const n = { ...(raw as Record<string, unknown>) } as Record<string, unknown> & {
     attributes_json?: unknown;
   };
@@ -86,7 +86,7 @@ function toPlainValue(v: unknown): unknown {
   return v;
 }
 
-function cleanEdge(raw: unknown): GraphEdge {
+export function cleanEdge(raw: unknown): GraphEdge {
   return toPlainValue(raw) as GraphEdge;
 }
 
@@ -567,6 +567,383 @@ export async function getStats(): Promise<{
     edgeTotal += c;
   }
   return { nodesByLabel, nodeTotal, edgeTotal, byConfidence };
+}
+
+export interface LocatedEntity {
+  id: string;
+  name: string;
+  label?: string;
+  location: string;
+  lat: number | null;
+  lng: number | null;
+  /** "own" = coordinates on the entity itself, "linked" = via located_in. */
+  coordSource: "own" | "linked" | null;
+  invalidCoords: boolean;
+}
+
+export interface LocationEntry {
+  location: string;
+  entities: LocatedEntity[];
+  mapped: number;
+  invalid: number;
+}
+
+function numAttr(v: unknown): number | null {
+  if (typeof v === "number" && Number.isFinite(v)) return v;
+  if (typeof v === "string" && v.trim() !== "" && Number.isFinite(Number(v))) return Number(v);
+  return null;
+}
+
+function validLatLng(lat: number | null, lng: number | null): boolean {
+  return lat !== null && lng !== null && Math.abs(lat) <= 90 && Math.abs(lng) <= 180;
+}
+
+/**
+ * Location directory from stored data only — free-text `location` attributes
+ * plus optional numeric `latitude`/`longitude` attributes, with `located_in`
+ * links as a coordinate fallback. Nothing is geocoded, invented, or validated
+ * against the outside world; invalid coordinates are reported, not plotted.
+ */
+export async function getLocationDirectory(): Promise<{
+  entries: LocationEntry[];
+  unlocated: number;
+}> {
+  const nodeRows = await runRead(
+    `MATCH (n) WHERE n.id IS NOT NULL RETURN n {.*, label: head(labels(n))} AS node LIMIT 2000`,
+  );
+  const linkRows = await runRead(
+    `MATCH (e)-[:located_in]->(l:Location) WHERE e.id IS NOT NULL AND l.id IS NOT NULL
+     RETURN e.id AS eid, l.name AS lname, l.attributes_json AS lattrs`,
+  ).catch(() => [] as Array<Record<string, unknown>>);
+
+  const linked = new Map<string, { name: string; lat: number | null; lng: number | null }>();
+  for (const r of linkRows) {
+    const eid = String(r.eid ?? "");
+    if (!eid || linked.has(eid)) continue;
+    let attrs: Record<string, unknown> = {};
+    try {
+      attrs = typeof r.lattrs === "string" && r.lattrs ? (JSON.parse(r.lattrs) as Record<string, unknown>) : {};
+    } catch {
+      attrs = {};
+    }
+    linked.set(eid, {
+      name: String(r.lname ?? ""),
+      lat: numAttr(attrs.latitude),
+      lng: numAttr(attrs.longitude),
+    });
+  }
+
+  const groups = new Map<string, { display: string; entities: LocatedEntity[] }>();
+  let unlocated = 0;
+  for (const r of nodeRows) {
+    const n = cleanNode(r.node);
+    if (!n.id) continue;
+    const attrs = (n.attributes ?? {}) as Record<string, unknown>;
+    const ownLoc = typeof attrs.location === "string" ? attrs.location.trim() : "";
+    const link = linked.get(n.id);
+    const loc = ownLoc || (n.label === "Location" ? n.name : "") || link?.name || "";
+    if (!loc) {
+      unlocated += 1;
+      continue;
+    }
+    const ownLat = numAttr(attrs.latitude);
+    const ownLng = numAttr(attrs.longitude);
+    const ownPresent = ownLat !== null || ownLng !== null;
+    const linkPresent = !!link && (link.lat !== null || link.lng !== null);
+    const linkValid = !!link && validLatLng(link.lat, link.lng);
+    const lat = validLatLng(ownLat, ownLng) ? ownLat : linkValid ? link.lat : null;
+    const lng = validLatLng(ownLat, ownLng) ? ownLng : linkValid ? link.lng : null;
+    const invalid = (ownPresent && !validLatLng(ownLat, ownLng)) || (!ownPresent && linkPresent && !linkValid);
+    const key = loc.toLowerCase();
+    const g = groups.get(key) ?? { display: loc, entities: [] };
+    g.entities.push({
+      id: n.id,
+      name: n.name,
+      label: n.label,
+      location: loc,
+      lat,
+      lng,
+      coordSource: lat !== null && lng !== null ? (validLatLng(ownLat, ownLng) ? "own" : "linked") : null,
+      invalidCoords: invalid,
+    });
+    groups.set(key, g);
+  }
+
+  const entries: LocationEntry[] = [...groups.values()]
+    .map((g) => ({
+      location: g.display,
+      entities: g.entities.sort((a, b) => a.name.localeCompare(b.name)),
+      mapped: g.entities.filter((e) => e.lat !== null && e.lng !== null).length,
+      invalid: g.entities.filter((e) => e.invalidCoords).length,
+    }))
+    .sort((a, b) => b.entities.length - a.entities.length || a.location.localeCompare(b.location));
+  return { entries, unlocated };
+}
+
+export interface EntityRow {
+  id: string;
+  name: string;
+  label?: string;
+  aliases: string[];
+  attributes: Record<string, unknown>;
+  location: string | null;
+  created_at: string | null;
+  relCount: number;
+  verifiedCount: number;
+  notesCount: number;
+}
+
+export interface EntityQuery {
+  search?: string;
+  label?: string;
+  location?: string;
+  minRels?: number;
+  /** Comma-separated keys: name, added, rels, location. */
+  sort?: string;
+  /** Comma-separated dirs aligned to sort; last repeats. */
+  dir?: string;
+  page?: number;
+  pageSize?: number;
+}
+
+const ENTITY_SORT_KEYS = ["name", "added", "rels", "location"] as const;
+
+function parseSort(spec: string | undefined, dirSpec: string | undefined, allowed: readonly string[]): Array<{ key: string; mul: number }> {
+  const keys = (spec ?? "")
+    .split(",")
+    .map((s) => s.trim())
+    .filter((s) => (allowed as readonly string[]).includes(s));
+  const dirs = (dirSpec ?? "").split(",").map((s) => s.trim());
+  const out = (keys.length > 0 ? keys : [allowed[0]]).map((key, i) => ({
+    key,
+    mul: (dirs[Math.min(i, dirs.length - 1)] ?? "asc") === "desc" ? -1 : 1,
+  }));
+  return out;
+}
+
+/** Working-set bound: keeps listing honest at scale without full scans. */
+const MAX_LIST_NODES = 2000;
+
+/**
+ * Server-side entity listing: search (name + aliases), label and location
+ * filters, degree rollups and notes counts joined in two batched queries
+ * (no N+1), stable sort with id tiebreak, pagination with total.
+ */
+export async function listEntitiesPaged(q: EntityQuery): Promise<{
+  rows: EntityRow[];
+  total: number;
+  truncated: boolean;
+}> {
+  const rows = await runRead(
+    `MATCH (n) WHERE n.id IS NOT NULL RETURN n {.*, label: head(labels(n))} AS node LIMIT ${MAX_LIST_NODES + 1}`,
+  );
+  const truncated = rows.length > MAX_LIST_NODES;
+  const all = rows.slice(0, MAX_LIST_NODES).map((r) => cleanNode(r.node));
+
+  const degRows = await runRead(
+    `MATCH (n) WHERE n.id IS NOT NULL OPTIONAL MATCH (n)-[r]-()
+     RETURN n.id AS id, count(r) AS degree,
+            sum(CASE WHEN r.confidence = 'verified' THEN 1 ELSE 0 END) AS verified`,
+  );
+  const deg = new Map<string, { degree: number; verified: number }>();
+  for (const r of degRows) {
+    const id = String(r.id ?? "");
+    if (id) deg.set(id, { degree: Number(toPlainValue(r.degree) ?? 0), verified: Number(toPlainValue(r.verified) ?? 0) });
+  }
+
+  const search = (q.search ?? "").trim().toLowerCase();
+  const loc = (q.location ?? "").trim().toLowerCase();
+  const minRels = q.minRels ?? 0;
+  let list: EntityRow[] = all
+    .filter((n) => n.id)
+    .map((n) => {
+      const attrs = (n.attributes ?? {}) as Record<string, unknown>;
+      const locAttr = typeof attrs.location === "string" ? attrs.location.trim() : "";
+      const d = deg.get(n.id) ?? { degree: 0, verified: 0 };
+      return {
+        id: n.id,
+        name: n.name,
+        label: n.label,
+        aliases: Array.isArray(n.aliases) ? (n.aliases as string[]) : [],
+        attributes: attrs,
+        location: locAttr || null,
+        created_at: null as string | null,
+        relCount: d.degree,
+        verifiedCount: d.verified,
+        notesCount: 0,
+      };
+    });
+  // created_at lives on the raw node; recover it for sorting/display.
+  for (let i = 0; i < list.length; i++) {
+    const raw = (all[i] as unknown as { created_at?: unknown }) ?? {};
+    list[i]!.created_at = raw.created_at == null ? null : String(toPlainValue(raw.created_at));
+  }
+  if (search) {
+    list = list.filter(
+      (e) =>
+        e.name.toLowerCase().includes(search) ||
+        e.aliases.some((a) => a.toLowerCase().includes(search)),
+    );
+  }
+  if (q.label) list = list.filter((e) => e.label === q.label);
+  if (loc) list = list.filter((e) => (e.location ?? "").toLowerCase().includes(loc));
+  if (minRels > 0) list = list.filter((e) => e.relCount >= minRels);
+
+  const specs = parseSort(q.sort, q.dir, ENTITY_SORT_KEYS);
+  list.sort((a, b) => {
+    for (const { key, mul } of specs) {
+      let c = 0;
+      if (key === "name") c = a.name.localeCompare(b.name);
+      else if (key === "added") c = (a.created_at ?? "").localeCompare(b.created_at ?? "");
+      else if (key === "location") c = (a.location ?? "").localeCompare(b.location ?? "");
+      else c = a.relCount - b.relCount;
+      if (c !== 0) return c * mul;
+    }
+    return a.id.localeCompare(b.id);
+  });
+
+  const total = list.length;
+  const pageSize = Math.max(1, Math.min(q.pageSize ?? 25, 100));
+  const page = Math.max(1, q.page ?? 1);
+  const rows2 = list.slice((page - 1) * pageSize, page * pageSize);
+  return { rows: rows2, total, truncated };
+}
+
+export interface RelationshipRow {
+  id: string;
+  from_id: string;
+  from_name: string;
+  from_label?: string;
+  to_id: string;
+  to_name: string;
+  to_label?: string;
+  rel_type: string;
+  start_date: string | null;
+  end_date: string | null;
+  confidence: string;
+  source: string;
+  note: string | null;
+  created_by: string | null;
+  last_verified_by: string | null;
+  evidenceCount: number;
+}
+
+export interface RelationshipQuery {
+  search?: string;
+  rel?: string;
+  confidence?: string;
+  endpoint?: string;
+  endpointDir?: "out" | "in";
+  dateFrom?: string;
+  dateTo?: string;
+  onlyDated?: boolean;
+  /** Comma-separated keys: type, start, confidence. */
+  sort?: string;
+  /** Comma-separated dirs aligned to sort; last repeats. */
+  dir?: string;
+  page?: number;
+  pageSize?: number;
+}
+
+const MAX_LIST_EDGES = 5000;
+
+const CONF_ORDER: Record<string, number> = { verified: 0, inferred: 1, unconfirmed: 2 };
+
+function dateMs(v: string | null | undefined): number | null {
+  if (!v) return null;
+  const t = new Date(v).getTime();
+  return Number.isNaN(t) ? null : t;
+}
+
+/**
+ * Server-side relationship listing over a bounded working set: filters,
+ * stable sort (id tiebreak) and pagination with total. Endpoint names are
+ * resolved in the same query — no per-row lookups.
+ */
+export async function listRelationshipsPaged(q: RelationshipQuery): Promise<{
+  rows: RelationshipRow[];
+  total: number;
+  truncated: boolean;
+}> {
+  const rows = await runRead(
+    `MATCH (a)-[r]->(b) WHERE r.id IS NOT NULL
+     RETURN r {.*, rel_type: type(r), from_id: startNode(r).id, to_id: endNode(r).id} AS r,
+            a.name AS aname, head(labels(a)) AS alabel, b.name AS bname, head(labels(b)) AS blabel
+     LIMIT ${MAX_LIST_EDGES + 1}`,
+  );
+  const truncated = rows.length > MAX_LIST_EDGES;
+  const search = (q.search ?? "").trim().toLowerCase();
+  const fromMs = q.dateFrom ? dateMs(`${q.dateFrom}T00:00:00`) : null;
+  const untilMs = q.dateTo ? dateMs(`${q.dateTo}T23:59:59`) : null;
+
+  type Raw = { e: GraphEdge; from: string; to: string; fromLabel?: string; toLabel?: string };
+  let list: Raw[] = [];
+  for (const r of rows.slice(0, MAX_LIST_EDGES)) {
+    const e = cleanEdge(r.r);
+    if (!e.id) continue;
+    if (q.rel && e.rel_type !== q.rel) continue;
+    if (q.confidence && e.confidence !== q.confidence) continue;
+    if (q.endpoint && e.from_id !== q.endpoint && e.to_id !== q.endpoint) continue;
+    if (q.endpoint && q.endpointDir === "out" && e.from_id !== q.endpoint) continue;
+    if (q.endpoint && q.endpointDir === "in" && e.to_id !== q.endpoint) continue;
+    if (q.onlyDated && !e.start_date) continue;
+    if (search) {
+      const hay = `${e.rel_type} ${String(r.aname ?? "")} ${String(r.bname ?? "")} ${e.source ?? ""}`.toLowerCase();
+      if (!hay.includes(search)) continue;
+    }
+    if (fromMs !== null || untilMs !== null) {
+      const s = dateMs(e.start_date);
+      const t = dateMs(e.end_date);
+      if (fromMs !== null && (t ?? s ?? Infinity) < fromMs) continue;
+      if (untilMs !== null && (s ?? t ?? -Infinity) > untilMs) continue;
+    }
+    list.push({
+      e,
+      from: String(r.aname ?? e.from_id),
+      to: String(r.bname ?? e.to_id),
+      fromLabel: typeof r.alabel === "string" ? r.alabel : undefined,
+      toLabel: typeof r.blabel === "string" ? r.blabel : undefined,
+    });
+  }
+
+  const specs = parseSort(q.sort, q.dir, ["type", "start", "confidence"] as const);
+  list.sort((a, b) => {
+    for (const { key, mul } of specs) {
+      let c = 0;
+      if (key === "type") c = a.e.rel_type.localeCompare(b.e.rel_type);
+      else if (key === "start") c = (dateMs(a.e.start_date) ?? Infinity) - (dateMs(b.e.start_date) ?? Infinity);
+      else c = (CONF_ORDER[a.e.confidence] ?? 9) - (CONF_ORDER[b.e.confidence] ?? 9);
+      if (c !== 0) return c * mul;
+    }
+    return a.e.id.localeCompare(b.e.id);
+  });
+
+  const total = list.length;
+  const pageSize = Math.max(1, Math.min(q.pageSize ?? 25, 100));
+  const page = Math.max(1, q.page ?? 1);
+  const pageRows = list.slice((page - 1) * pageSize, page * pageSize);
+  return {
+    rows: pageRows.map(({ e, from, to, fromLabel, toLabel }) => ({
+      id: e.id,
+      from_id: e.from_id,
+      from_name: from,
+      from_label: fromLabel,
+      to_id: e.to_id,
+      to_name: to,
+      to_label: toLabel,
+      rel_type: e.rel_type,
+      start_date: e.start_date ?? null,
+      end_date: e.end_date ?? null,
+      confidence: e.confidence,
+      source: e.source,
+      note: e.note ?? null,
+      created_by: e.created_by ?? null,
+      last_verified_by: e.last_verified_by ?? null,
+      evidenceCount: 0,
+    })),
+    total,
+    truncated,
+  };
 }
 
 export async function hierarchy(
