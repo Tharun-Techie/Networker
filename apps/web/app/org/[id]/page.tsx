@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { Sparkles } from "lucide-react";
-import GraphCanvas from "@/components/GraphCanvas";
+import CytoscapeCanvas from "@/components/CytoscapeCanvas";
 import HierarchyTree from "@/components/HierarchyTree";
 import InsightPanel from "@/components/InsightPanel";
 import NotesPanel from "@/components/NotesPanel";
@@ -153,7 +153,7 @@ export default function OrgPage() {
             </div>
           )}
           <div className="mt">
-            <GraphCanvas nodes={graph.nodes} edges={graph.edges} />
+            <CytoscapeCanvas nodes={graph.nodes} edges={graph.edges} />
           </div>
         </div>
       </main>

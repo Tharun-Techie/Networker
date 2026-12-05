@@ -166,6 +166,11 @@ export const api = {
     ),
   connectors: (a: string, b: string) =>
     get<GraphResult>(`/api/graph/connectors?a=${encodeURIComponent(a)}&b=${encodeURIComponent(b)}`),
+  boardOverlap: (orgIds: string[]) => {
+    const params = new URLSearchParams();
+    orgIds.forEach((id) => params.append("org", id));
+    return get<GraphResult>(`/api/graph/board-overlap?${params.toString()}`);
+  },
   timeline: (id: string) => get<TimelineItem[]>(`/api/graph/node/${id}/timeline`),
   hierarchy: (
     root: string,
