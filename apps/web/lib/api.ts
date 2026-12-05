@@ -1,4 +1,4 @@
-import type { Confidence, GraphEdge, GraphNode, GraphResult } from "@networker/shared";
+import type { Confidence, GraphEdge, GraphNode, GraphResult, NodeType } from "@networker/shared";
 
 export type { Confidence, GraphEdge, GraphNode, GraphResult };
 
@@ -86,6 +86,56 @@ export interface ActivityItem {
   created_at: string;
 }
 
+export interface LocatedEntity {
+  id: string;
+  name: string;
+  label?: string;
+  location: string;
+  lat: number | null;
+  lng: number | null;
+  coordSource: "own" | "linked" | null;
+  invalidCoords: boolean;
+}
+
+export interface LocationEntry {
+  location: string;
+  entities: LocatedEntity[];
+  mapped: number;
+  invalid: number;
+}
+
+export interface EntityRow {
+  id: string;
+  name: string;
+  label?: string;
+  aliases: string[];
+  attributes: Record<string, unknown>;
+  location: string | null;
+  created_at: string | null;
+  relCount: number;
+  verifiedCount: number;
+  notesCount: number;
+}
+
+export interface RelationshipRow {
+  id: string;
+  from_id: string;
+  from_name: string;
+  from_label?: string;
+  to_id: string;
+  to_name: string;
+  to_label?: string;
+  rel_type: string;
+  start_date: string | null;
+  end_date: string | null;
+  confidence: string;
+  source: string;
+  note: string | null;
+  created_by: string | null;
+  last_verified_by: string | null;
+  evidenceCount: number;
+}
+
 export interface SearchHit {
   id: string;
   label: string;
@@ -126,7 +176,7 @@ export const api = {
   insight: (graph: GraphResult) => post<Insight>(`/api/graph/insight`, graph),
   node: (id: string) => get<GraphNode>(`/api/nodes/${id}`),
   createNode: (body: {
-    type: "Person" | "Organization" | "Family" | "Institution";
+    type: NodeType;
     name: string;
     aliases?: string[];
     attributes?: Record<string, unknown>;
@@ -175,6 +225,20 @@ export const api = {
   },
   stats: () => get<Stats>(`/api/stats`),
   activity: (limit = 10) => get<ActivityItem[]>(`/api/activity?limit=${limit}`),
+  locations: () =>
+    get<{ entries: LocationEntry[]; unlocated: number }>(`/api/locations/directory`),
+  subgraph: (ids: string[]) =>
+    post<GraphResult>(`/api/graph/subgraph`, { ids }),
+  entities: (params: Record<string, string | number | undefined>) => {
+    const q = new URLSearchParams();
+    for (const [k, v] of Object.entries(params)) if (v !== undefined && v !== "") q.set(k, String(v));
+    return get<{ rows: EntityRow[]; total: number; truncated: boolean }>(`/api/entities?${q.toString()}`);
+  },
+  relationships: (params: Record<string, string | number | undefined>) => {
+    const q = new URLSearchParams();
+    for (const [k, v] of Object.entries(params)) if (v !== undefined && v !== "") q.set(k, String(v));
+    return get<{ rows: RelationshipRow[]; total: number; truncated: boolean }>(`/api/relationships?${q.toString()}`);
+  },
   listNotes: (nodeId: string) =>
     get<Note[]>(`/api/nodes/${encodeURIComponent(nodeId)}/notes`),
   createNote: (nodeId: string, body: { body: string; created_by?: string | null }) =>

@@ -4,7 +4,7 @@
  * must stay in sync with what is stored in Neo4j.
  */
 
-export const NODE_TYPES = ["Person", "Organization", "Family", "Institution"] as const;
+export const NODE_TYPES = ["Person", "Organization", "Family", "Institution", "Location"] as const;
 export type NodeType = (typeof NODE_TYPES)[number];
 
 export const CONFIDENCES = ["verified", "inferred", "unconfirmed"] as const;
@@ -41,6 +41,8 @@ export const REL_TYPES = [
   "alumni_of",
   "member_of",
   "trustee_of",
+  // Geographic
+  "located_in",
 ] as const;
 export type RelType = (typeof REL_TYPES)[number];
 
@@ -64,6 +66,7 @@ export const REL_CATEGORIES: Record<string, RelType[]> = {
   ownership: ["owns", "subsidiary_of", "invested_in", "founder_of"],
   education: ["studied_at", "alumni_of"],
   partnership: ["partner_of", "mentor_of", "advisor_to", "member_of"],
+  location: ["located_in"],
 };
 
 /** Documented attribute facets stored in node.attributes (filterable). */
@@ -102,6 +105,7 @@ export const ATTR_FIELDS: Record<NodeType, string[]> = {
   Organization: ["industry", "location"],
   Family: ["location"],
   Institution: ["kind", "location"],
+  Location: ["address", "latitude", "longitude", "kind"],
 };
 
 export interface GraphNode {
