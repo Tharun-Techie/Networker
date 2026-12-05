@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import cytoscape, { type ElementDefinition } from "cytoscape";
+import cytoscape, { type CytoscapeOptions, type ElementDefinition } from "cytoscape";
 import { Maximize2 } from "lucide-react";
 import type { GraphEdge, GraphNode } from "@/lib/api";
 import { degreeOf, hopDistance } from "@/lib/graph-analysis";
@@ -261,11 +261,10 @@ export default function CytoscapeCanvas({
           selector: ".dimmed",
           style: { opacity: 0.22 },
         },
-      ] as unknown as ElementDefinition[];
+      ] as unknown as NonNullable<CytoscapeOptions["style"]>;
     const cy = cytoscape({
       container: ref.current,
-      // Style + data mappers are runtime-valid; the cast is fenced to this call.
-      style: stylesheet as unknown as Parameters<Parameters<typeof document.createElement>[1]>[0],
+      style: stylesheet,
       minZoom: 0.2,
       maxZoom: 3,
     });
@@ -396,7 +395,7 @@ export default function CytoscapeCanvas({
           px += Math.cos(angle) * 160;
           py += Math.sin(angle) * 160;
         }
-        cy.add({ data, position: { x: px, y: py } });
+        cy.add({ data, position: { x: px, y: py } } as ElementDefinition);
         added.push(n.id);
       } else {
         existing.data("name", data.name);
@@ -436,7 +435,7 @@ export default function CytoscapeCanvas({
             dash: confDash(e.confidence),
             arrow: relArrow(e.rel_type),
           },
-        });
+        } as ElementDefinition);
       } catch {
         /* duplicate */
       }
